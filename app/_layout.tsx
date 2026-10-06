@@ -7,6 +7,8 @@ import { useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { DbProvider } from '@/db/DbProvider';
+
 export default function RootLayout() {
   const [queryClient] = useState(() => new QueryClient());
 
@@ -14,11 +16,13 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
-          <StatusBar style="auto" />
-          <Stack screenOptions={{ headerShown: false }}>
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="(auth)/welcome" options={{ presentation: 'modal' }} />
-          </Stack>
+          <DbProvider>
+            <StatusBar style="auto" />
+            <Stack screenOptions={{ headerShown: false }}>
+              <Stack.Screen name="(tabs)" />
+              <Stack.Screen name="(auth)/welcome" options={{ presentation: 'modal' }} />
+            </Stack>
+          </DbProvider>
         </QueryClientProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

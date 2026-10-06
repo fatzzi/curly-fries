@@ -4,7 +4,7 @@ An open-source mobile app (iOS + Android) that syncs a student's **Sakai LMS**: 
 
 > **Unofficial.** Curly Fries is not affiliated with, endorsed by, or sponsored by Sakai/Apereo or any university. Use it in line with your university's IT policies.
 
-> **Status:** Phase 1 (scaffold). The app shows placeholder tabs only. See [docs/phase-1-plan.md](docs/phase-1-plan.md).
+> **Status:** Phase 2 (data layer). The mock Sakai server, zod schemas, mappers, SQLite schema/repositories and demo seeding exist and are tested; the UI is still placeholder tabs. See [docs/phase-1-plan.md](docs/phase-1-plan.md) and [docs/sakai-assumptions.md](docs/sakai-assumptions.md).
 
 ## Privacy
 
@@ -32,6 +32,22 @@ npx expo run:android   # needs Android Studio + an emulator or device
 npx expo run:ios       # macOS + Xcode only
 npm start              # start Metro for an installed dev build
 ```
+
+## Mock Sakai server
+
+A local fake Sakai 11 (`/direct` API) for development and tests:
+
+```bash
+npm run mock                  # http://localhost:8787, login demo / demo
+npm run mock -- --slow=1500   # add latency to every response
+npm run mock -- --expired     # start with an expired session (HTML instead of JSON)
+```
+
+While it runs, `POST /__mock/expire` and `POST /__mock/restore` toggle session expiry. Fixtures live in `mock-sakai/fixtures.ts` and are generated relative to the current time; demo mode loads the same data into the app's database.
+
+## Database migrations
+
+Schema lives in `src/db/schema.ts`. After changing it, run `npx drizzle-kit generate` and commit the new files in `drizzle/`.
 
 ## License
 
