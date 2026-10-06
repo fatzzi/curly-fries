@@ -1,0 +1,263 @@
+import { log } from '@/lib/logger';
+
+import type { CookieJar } from './cookies';
+import {
+  AuthExpiredError,
+  DirectLoginUnavailableError,
+  HttpError,
+  InvalidCredentialsError,
+  NetworkError,
+  ParseError,
+  SakaiError,
+  TimeoutError,
+} from './errors';
+import { paths } from './endpoints/paths';
+import { sessionHasUser } from './mappers';
+
+export interface RawResponse {
+  status: number;
+  contentType: string;
+  text: string;
+  ms: number;
+  /** Final URL after redirects (when the runtime reports it). */
+  url: string;
+  retryAfterMs: number | null;
+}
+
+export interface ClientOptions {
+  baseUrl: string;
+  jar: CookieJar;
+  fetch?: typeof fetch;
+  /** Per-request timeout. Generous: some Sakai servers are slow. */
+  timeoutMs?: number;
+  /** Concurrent requests (be polite: ~2). */
+  maxConcurrent?: number;
+  /** Minimum gap between request starts. */
+  minGapMs?: number;
+  maxRetries?: number;
+  retryBaseMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  /** Called when the session expires mid-request. Return true after a successful silent re-login. */
+  reauth?: () => Promise<boolean>;
+}
+
+const RETRY_STATUS = new Set([429, 500, 502, 503, 504]);
+const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+export const isHtmlResponse = (r: Pick<RawResponse, 'contentType' | 'text'>) =>
+  r.contentType.toLowerCase().includes('html') || /^\s*</.test(r.text);
+
+/**
+ * HTTP client for one Sakai instance: cookies, timeouts, polite concurrency, retries with backoff on
+ * 429/5xx, and session-expiry detection (401/403 or HTML where JSON was expected), with optional
+ * silent re-login and a single retry. Never logs cookies, passwords or response bodies.
+ */
+export class SakaiClient {
+  readonly baseUrl: string;
+  private readonly jar: CookieJar;
+  private readonly doFetch: typeof fetch;
+  private readonly timeoutMs: number;
+  private readonly maxConcurrent: number;
+  private readonly minGapMs: number;
+  private readonly maxRetries: number;
+  private readonly retryBaseMs: number;
+  private readonly sleep: (ms: number) => Promise<void>;
+  private reauth?: () => Promise<boolean>;
+
+  private active = 0;
+  private waiters: (() => void)[] = [];
+  private lastStart = 0;
+  private reauthInFlight: Promise<boolean> | null = null;
+
+  constructor(opts: ClientOptions) {
+    this.baseUrl = opts.baseUrl.replace(/\/+$/, '');
+    this.jar = opts.jar;
+    this.doFetch = opts.fetch ?? ((...args) => fetch(...args));
+    this.timeoutMs = opts.timeoutMs ?? 30_000;
+    this.maxConcurrent = opts.maxConcurrent ?? 2;
+    this.minGapMs = opts.minGapMs ?? 100;
+    this.maxRetries = opts.maxRetries ?? 3;
+    this.retryBaseMs = opts.retryBaseMs ?? 500;
+    this.sleep = opts.sleep ?? defaultSleep;
+    this.reauth = opts.reauth;
+  }
+
+  setReauth(fn: (() => Promise<boolean>) | undefined) {
+    this.reauth = fn;
+  }
+
+  /**
+   * Resolves a path (or an absolute URL from Sakai data) against the base URL. URLs on another origin
+   * are refused so session cookies can never be sent to a different host.
+   */
+  absoluteUrl(path: string) {
+    if (!/^https?:\/\//i.test(path))
+      return `${this.baseUrl}${path.startsWith('/') ? '' : '/'}${path}`;
+    if (new URL(path).origin !== new URL(this.baseUrl).origin) {
+      throw new SakaiError('Refusing to send the session to a different server.', 'cross_origin');
+    }
+    return path;
+  }
+
+  /** Cookie header for downloads that bypass `fetch`. */
+  cookieHeader() {
+    return this.jar.downloadHeader();
+  }
+
+  // ------------------------------------------------------------ queueing
+
+  private async acquire() {
+    if (this.active >= this.maxConcurrent) await new Promise<void>((r) => this.waiters.push(r));
+    this.active++;
+    const wait = this.lastStart + this.minGapMs - Date.now();
+    this.lastStart = Math.max(Date.now(), this.lastStart + this.minGapMs);
+    if (wait > 0) await this.sleep(wait);
+  }
+
+  private release() {
+    this.active--;
+    this.waiters.shift()?.();
+  }
+
+  // ------------------------------------------------------------ requests
+
+  /** One HTTP exchange with timeout; no auth interpretation. Throws NetworkError/TimeoutError only. */
+  private async attempt(path: string, init: RequestInit): Promise<RawResponse> {
+    const started = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      const headers = new Headers(init.headers);
+      headers.set('Accept', headers.get('Accept') ?? 'application/json, text/html;q=0.5');
+      const cookie = await this.jar.requestHeader();
+      if (cookie) headers.set('Cookie', cookie);
+
+      const url = this.absoluteUrl(path);
+      const res = await this.doFetch(url, { ...init, headers, signal: controller.signal });
+      this.jar.capture(res);
+      const text = await res.text();
+      const retryAfter = Number(res.headers.get('retry-after'));
+      return {
+        status: res.status,
+        contentType: res.headers.get('content-type') ?? '',
+        text,
+        ms: Date.now() - started,
+        url: res.url || url,
+        // Honour Retry-After (seconds), capped so a bad value can't stall a sync.
+        retryAfterMs: retryAfter > 0 ? Math.min(retryAfter, 30) * 1000 : null,
+      };
+    } catch (e) {
+      if (controller.signal.aborted) throw new TimeoutError();
+      if (e instanceof SakaiError) throw e;
+      throw new NetworkError();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Raw request with queueing and retries (GET only retries). Does not interpret auth or status:
+   * used by the probe and debug screen, and as the base for `getJson`.
+   */
+  async request(path: string, init: RequestInit = {}): Promise<RawResponse> {
+    const retryable = (init.method ?? 'GET').toUpperCase() === 'GET';
+    await this.acquire();
+    try {
+      for (let n = 0; ; n++) {
+        let res: RawResponse | null = null;
+        try {
+          res = await this.attempt(path, init);
+        } catch (e) {
+          if (!(e instanceof NetworkError) || !retryable || n >= this.maxRetries) throw e;
+        }
+        if (res && !(retryable && RETRY_STATUS.has(res.status) && n < this.maxRetries)) return res;
+
+        const delay = res?.retryAfterMs ?? this.retryBaseMs * 2 ** n * (0.75 + Math.random() * 0.5);
+        log.debug('retrying request', { attempt: n + 1, status: res?.status ?? 'network' });
+        await this.sleep(delay);
+      }
+    } finally {
+      this.release();
+    }
+  }
+
+  async getRaw(path: string): Promise<RawResponse> {
+    return this.request(path);
+  }
+
+  /**
+   * GET a JSON endpoint. 401/403 or an HTML body means the session expired: attempts a silent
+   * re-login once (if configured), then retries; otherwise throws AuthExpiredError.
+   */
+  async getJson(path: string): Promise<unknown> {
+    const run = async () => {
+      const res = await this.request(path);
+      if (res.status === 401 || res.status === 403 || isHtmlResponse(res)) {
+        return { expired: true as const };
+      }
+      if (res.status < 200 || res.status >= 300) throw new HttpError(res.status);
+      try {
+        return { expired: false as const, json: JSON.parse(res.text) as unknown };
+      } catch {
+        throw new ParseError();
+      }
+    };
+
+    let out = await run();
+    if (out.expired) {
+      const recovered = await this.tryReauth();
+      if (recovered) out = await run();
+      if (out.expired) throw new AuthExpiredError();
+    }
+    return out.json;
+  }
+
+  private tryReauth(): Promise<boolean> {
+    const fn = this.reauth;
+    if (!fn) return Promise.resolve(false);
+    // Single-flight: concurrent expired requests share one re-login.
+    this.reauthInFlight ??= fn()
+      .catch(() => false)
+      .finally(() => {
+        this.reauthInFlight = null;
+      });
+    return this.reauthInFlight;
+  }
+
+  // ---------------------------------------------------------------- auth
+
+  /** Is there a logged-in session right now? Never throws on expiry; only on network trouble. */
+  async checkSession(): Promise<boolean> {
+    const res = await this.request(paths.sessionCurrent);
+    if (res.status === 401 || res.status === 403 || isHtmlResponse(res)) return false;
+    if (res.status < 200 || res.status >= 300) throw new HttpError(res.status);
+    try {
+      return sessionHasUser(JSON.parse(res.text));
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Strategy A: `POST /direct/session` with `_username`/`_password`. On success the server sets the
+   * session cookie; we then confirm it with the session endpoint.
+   */
+  async login(username: string, password: string): Promise<void> {
+    const body = new URLSearchParams({ _username: username, _password: password }).toString();
+    const res = await this.request(paths.sessionLogin, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'text/plain, */*' },
+      body,
+    });
+
+    if (res.status === 401 || res.status === 403) throw new InvalidCredentialsError();
+    if (res.status === 404 || res.status === 405 || res.status === 501)
+      throw new DirectLoginUnavailableError();
+    if (res.status >= 500) throw new HttpError(res.status);
+    // A 200 HTML page instead of a session id means the endpoint isn't a direct login.
+    if (res.status < 200 || res.status >= 300 || isHtmlResponse(res))
+      throw new DirectLoginUnavailableError();
+
+    if (!(await this.checkSession())) throw new InvalidCredentialsError();
+  }
+}

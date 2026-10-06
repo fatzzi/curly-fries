@@ -3,11 +3,46 @@ import '../global.css';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { getAuthService, useAuth } from '@/auth';
 import { DbProvider } from '@/db/DbProvider';
+
+/** Restores the session at launch, then shows the app or onboarding depending on auth state. */
+function AuthGate() {
+  const status = useAuth((s) => s.status);
+
+  useEffect(() => {
+    void getAuthService().init();
+  }, []);
+
+  if (status === 'loading') {
+    return (
+      <View className="flex-1 items-center justify-center bg-canvas dark:bg-canvas-dark">
+        <ActivityIndicator />
+      </View>
+    );
+  }
+
+  // An expired session still shows the app (offline-first): the user is nudged to sign in again.
+  const inApp = status !== 'signedOut';
+
+  return (
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Protected guard={inApp}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="relogin" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="debug" options={{ headerShown: true, title: 'Developer' }} />
+      </Stack.Protected>
+      <Stack.Protected guard={!inApp}>
+        <Stack.Screen name="(auth)" />
+      </Stack.Protected>
+    </Stack>
+  );
+}
 
 export default function RootLayout() {
   const [queryClient] = useState(() => new QueryClient());
@@ -18,10 +53,7 @@ export default function RootLayout() {
         <QueryClientProvider client={queryClient}>
           <DbProvider>
             <StatusBar style="auto" />
-            <Stack screenOptions={{ headerShown: false }}>
-              <Stack.Screen name="(tabs)" />
-              <Stack.Screen name="(auth)/welcome" options={{ presentation: 'modal' }} />
-            </Stack>
+            <AuthGate />
           </DbProvider>
         </QueryClientProvider>
       </SafeAreaProvider>

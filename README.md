@@ -4,7 +4,7 @@ An open-source mobile app (iOS + Android) that syncs a student's **Sakai LMS**: 
 
 > **Unofficial.** Curly Fries is not affiliated with, endorsed by, or sponsored by Sakai/Apereo or any university. Use it in line with your university's IT policies.
 
-> **Status:** Phase 2 (data layer). The mock Sakai server, zod schemas, mappers, SQLite schema/repositories and demo seeding exist and are tested; the UI is still placeholder tabs. See [docs/phase-1-plan.md](docs/phase-1-plan.md) and [docs/sakai-assumptions.md](docs/sakai-assumptions.md).
+> **Status:** Phase 3 (auth). Onboarding, direct and browser login, secure session storage, silent re-login, capability probe and a debug screen exist; tabs are still placeholders. Not yet verified on a device or against a real Sakai server: see [docs/phase-3-testing.md](docs/phase-3-testing.md) and [docs/sakai-assumptions.md](docs/sakai-assumptions.md).
 
 ## Privacy
 

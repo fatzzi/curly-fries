@@ -21,7 +21,7 @@
       },
       "predictiveBackGestureEnabled": false
     },
-    "plugins": ["expo-router", "expo-dev-client", "expo-font", "expo-sqlite"],
+    "plugins": ["expo-router", "expo-dev-client", "expo-font", "expo-sqlite", "expo-secure-store"],
     "experiments": {
       "typedRoutes": true
     }

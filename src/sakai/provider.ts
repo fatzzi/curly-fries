@@ -1,0 +1,133 @@
+import type {
+  Announcement,
+  Course,
+  Deadline,
+  DeadlineSource,
+  FileNode,
+  LmsProvider,
+  SakaiUser,
+} from '@/domain';
+import { log } from '@/lib/logger';
+
+import type { SakaiClient } from './client';
+import {
+  fetchAnnouncements,
+  fetchAssignmentsForSite,
+  fetchAssignmentsMy,
+  fetchCalendarForSite,
+  fetchContent,
+  fetchCurrentUser,
+  fetchLessons,
+  fetchSites,
+} from './endpoints';
+import { AuthExpiredError, HttpError, ParseError } from './errors';
+import {
+  mapAnnouncements,
+  mapAssignments,
+  mapCalendarEvents,
+  mapContent,
+  mapLessons,
+  mapSites,
+  mapUser,
+  mergeFiles,
+} from './mappers';
+import type { Capabilities } from './probe';
+
+export interface CourseDeadlines {
+  deadlines: Deadline[];
+  /** Sources fetched successfully; the sync only deletes missing deadlines for these. */
+  sources: Exclude<DeadlineSource, 'manual'>[];
+}
+
+/** Sakai 11 implementation of LmsProvider (Entity Broker `/direct` API). */
+export class SakaiProvider implements LmsProvider {
+  constructor(
+    private readonly client: SakaiClient,
+    /** From the capability probe: endpoints known to be missing are skipped. Unknown = try. */
+    private readonly capabilities?: Partial<Capabilities>,
+  ) {}
+
+  private get ctx() {
+    return { baseUrl: this.client.baseUrl };
+  }
+
+  private can(cap: keyof Capabilities) {
+    return this.capabilities?.[cap] !== false;
+  }
+
+  async getCurrentUser(): Promise<SakaiUser> {
+    const user = mapUser(await fetchCurrentUser(this.client));
+    if (!user) throw new ParseError('Could not read your Sakai profile.');
+    return user;
+  }
+
+  async listCourses(): Promise<Course[]> {
+    return mapSites(await fetchSites(this.client));
+  }
+
+  async listFiles(courseId: string): Promise<FileNode[]> {
+    const resources = mapContent(await fetchContent(this.client, courseId), courseId, this.ctx);
+    const lessons = this.can('lessons')
+      ? await this.optional('lessons', () => fetchLessons(this.client, courseId))
+      : null;
+    return mergeFiles(resources, lessons ? mapLessons(lessons, courseId, this.ctx) : []);
+  }
+
+  async listDeadlines(courseId: string): Promise<Deadline[]> {
+    return (await this.fetchCourseDeadlines(courseId)).deadlines;
+  }
+
+  /** Deadlines plus which sources actually answered (so a failed source can't cause deletions). */
+  async fetchCourseDeadlines(courseId: string): Promise<CourseDeadlines> {
+    const deadlines: Deadline[] = [];
+    const sources: CourseDeadlines['sources'] = [];
+
+    if (this.can('assignmentsSite')) {
+      const raw = await this.optional('assignments', () =>
+        fetchAssignmentsForSite(this.client, courseId),
+      );
+      if (raw) {
+        deadlines.push(...mapAssignments(raw, this.ctx, courseId));
+        sources.push('assignment');
+      }
+    }
+    if (this.can('calendarSite')) {
+      const raw = await this.optional('calendar', () =>
+        fetchCalendarForSite(this.client, courseId),
+      );
+      if (raw) {
+        const events = mapCalendarEvents(raw, courseId, this.ctx);
+        deadlines.push(...events);
+        sources.push('calendar', 'quiz');
+      }
+    }
+    return { deadlines, sources };
+  }
+
+  /** User-wide assignments (alternative to per-site calls). */
+  async listMyAssignments(): Promise<Deadline[]> {
+    return mapAssignments(await fetchAssignmentsMy(this.client), this.ctx);
+  }
+
+  async listAnnouncements(): Promise<Announcement[]> {
+    if (!this.can('announcements')) return [];
+    const raw = await this.optional('announcements', () => fetchAnnouncements(this.client));
+    return raw ? mapAnnouncements(raw) : [];
+  }
+
+  /**
+   * Optional endpoints may be missing or erroring on some instances: that degrades to "no data"
+   * (null), but an expired session still propagates so the sync can re-authenticate.
+   */
+  private async optional(name: string, fn: () => Promise<unknown>): Promise<unknown | null> {
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof AuthExpiredError) throw e;
+      log.warn(`${name}: unavailable`, {
+        reason: e instanceof HttpError ? e.status : (e as Error).name,
+      });
+      return null;
+    }
+  }
+}

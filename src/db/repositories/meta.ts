@@ -41,6 +41,7 @@ export function lastSuccessfulSyncAt(db: Db): string | null {
 export type SettingKey =
   | 'demoMode'
   | 'baseUrl'
+  | 'capabilities'
   | 'themePreference'
   | 'backgroundSync'
   | 'wifiOnlyDownloads'
