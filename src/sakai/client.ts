@@ -244,13 +244,21 @@ export class SakaiClient {
 
   /** Is there a logged-in session right now? Never throws on expiry; only on network trouble. */
   async checkSession(): Promise<boolean> {
+    return (await this.sessionState()).ok;
+  }
+
+  /** Like checkSession, plus a short secret-free reason (used to explain failed sign-ins). */
+  private async sessionState(): Promise<{ ok: boolean; why: string }> {
     const res = await this.request(paths.sessionCurrent);
-    if (res.status === 401 || res.status === 403 || isHtmlResponse(res)) return false;
+    if (res.status === 401 || res.status === 403)
+      return { ok: false, why: `session HTTP ${res.status}` };
+    if (isHtmlResponse(res)) return { ok: false, why: 'session returned a web page' };
     if (res.status < 200 || res.status >= 300) throw new HttpError(res.status);
     try {
-      return sessionHasUser(JSON.parse(res.text));
+      const ok = sessionHasUser(JSON.parse(res.text));
+      return { ok, why: ok ? 'signed in' : 'session has no user' };
     } catch {
-      return false;
+      return { ok: false, why: 'session was not JSON' };
     }
   }
 
@@ -294,7 +302,19 @@ export class SakaiClient {
     if (res.status >= 500) throw new HttpError(res.status);
 
     // Success sets an authenticated session; a wrong password just shows the form again.
-    if (!(await this.checkSession())) throw new InvalidCredentialsError();
+    const state = await this.sessionState();
+    if (state.ok) return;
+    // Say what the server did (no secrets), so "wrong password" can be told apart from a lost session.
+    let landed = '?';
+    try {
+      landed = new URL(res.url).pathname;
+    } catch {
+      /* keep '?' */
+    }
+    const rejected = /invalid login|alert-danger|alertMessage/i.test(res.text);
+    throw new InvalidCredentialsError(
+      `sign-in POST HTTP ${res.status}, landed on ${landed}, ${rejected ? 'server showed a login error' : 'no login error shown'}, ${state.why}`,
+    );
   }
 
   /** `POST /direct/session` with `_username`/`_password` (disabled on some servers, e.g. IBA). */

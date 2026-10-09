@@ -17,8 +17,11 @@ export class AuthExpiredError extends SakaiError {
 }
 
 export class InvalidCredentialsError extends SakaiError {
-  constructor() {
-    super('Incorrect username or password.', 'invalid_credentials');
+  constructor(readonly detail?: string) {
+    super(
+      detail ? `Incorrect username or password. (${detail})` : 'Incorrect username or password.',
+      'invalid_credentials',
+    );
   }
 }
 
