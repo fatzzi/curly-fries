@@ -79,12 +79,15 @@ describe('sync engine (against the mock Sakai server)', () => {
     expect(lastSyncRun(db)?.status).toBe('success');
   });
 
-  it('uses two requests for all deadlines instead of two per course', async () => {
+  it('asks only current-term courses for assignments, plus one calendar request', async () => {
     const { engine, m } = await setup();
     await engine.run({ reason: 'manual', full: true });
     const paths = m.calls.map((u) => new URL(u).pathname);
-    expect(paths.filter((p) => p.startsWith('/direct/assignment/'))).toEqual([
-      '/direct/assignment/my.json',
+    // eco101-s26 (Spring 2026) is hidden as a past term, so it is not asked.
+    expect(paths.filter((p) => p.startsWith('/direct/assignment/')).sort()).toEqual([
+      '/direct/assignment/site/acf301-f26.json',
+      '/direct/assignment/site/cs201-f26.json',
+      '/direct/assignment/site/mgt210-f26.json',
     ]);
     expect(paths.filter((p) => p.startsWith('/direct/calendar/'))).toEqual([
       '/direct/calendar/my.json',
@@ -93,6 +96,39 @@ describe('sync engine (against the mock Sakai server)', () => {
     expect(new URL(cal).searchParams.get('firstDate')).toBe('2026-06-08');
     expect(new URL(cal).searchParams.get('lastDate')).toBe('2027-10-06');
     expect(m.calls.find((u) => u.includes('/announcement/user'))).toContain('n=50&d=60');
+  });
+
+  it('falls back to the user-wide assignments call if per-course calls fail everywhere', async () => {
+    const { engine, m, db } = await setup({
+      fetchWrap: (f) =>
+        (async (input: RequestInfo | URL, init?: RequestInit) =>
+          String(input).includes('/assignment/site/')
+            ? new Response('{}', { status: 404 })
+            : f(input, init)) as typeof fetch,
+    });
+    const outcome = await engine.run({ reason: 'manual', full: true });
+    expect(outcome.status).toBe('success');
+    expect(m.calls.some((u) => u.includes('/assignment/my.json'))).toBe(true);
+    expect(listCourseDeadlines(db, 'cs201-f26').map((d) => d.title)).toContain(
+      'Assignment 2: Trees',
+    );
+  });
+
+  it('uses the user-wide call when the server lacks per-course assignments', async () => {
+    const db = await createTestDb();
+    const m = mockSakai({ directLogin: false });
+    const { client } = makeClient(m.fetch);
+    await client.login('demo', 'demo');
+    const engine = createSyncEngine({
+      db,
+      getProvider: () => new SakaiProvider(client, { assignmentsSite: false }),
+      isDemo: () => false,
+      reseedDemo: () => {},
+      now: () => NOW,
+    });
+    await engine.run({ reason: 'manual', full: true });
+    const assignmentCalls = m.calls.filter((u) => u.includes('/direct/assignment/'));
+    expect(assignmentCalls.map((u) => new URL(u).pathname)).toEqual(['/direct/assignment/my.json']);
   });
 
   it('incremental sync skips files of older-term courses that were synced before', async () => {
@@ -224,7 +260,7 @@ describe('sync engine (against the mock Sakai server)', () => {
       fetchWrap: (f) =>
         (async (input: RequestInfo | URL, init?: RequestInit) => {
           const res = await f(input, init);
-          if (!hideOne || !String(input).includes('/assignment/my')) return res;
+          if (!hideOne || !String(input).includes('/direct/assignment/')) return res;
           const body = (await res.json()) as { assignment_collection: { id: string }[] };
           body.assignment_collection = body.assignment_collection.filter((a) => a.id !== 'a-cs-3');
           return new Response(JSON.stringify(body), {

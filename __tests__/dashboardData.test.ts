@@ -16,6 +16,8 @@ import {
 import type { Deadline } from '@/domain';
 import { SakaiProvider } from '@/sakai/provider';
 import { createSyncEngine } from '@/sync/engine';
+import { icsLink, toBase64Url } from '@/features/deadlines/icsLink';
+import { buildIcs } from '@/lib/ics';
 import { handleIcs } from '../proxy/ics';
 import { makeClient, mockSakai, NOW } from '../test-utils/mockFetch';
 import { createTestDb } from '../test-utils/testDb';
@@ -139,37 +141,43 @@ describe('sync: term housekeeping and announcement backlog', () => {
   });
 });
 
-describe('Worker /ics echo', () => {
-  const ics = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n';
-  const post = (body: string, headers: Record<string, string> = {}) =>
-    handleIcs(
-      new Request('https://app.example/ics', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/x-www-form-urlencoded',
-          'sec-fetch-site': 'same-origin',
-          origin: 'https://app.example',
-          ...headers,
-        },
-        body,
-      }),
-    );
+describe('Worker /ics link', () => {
+  const ics = buildIcs(
+    Array.from({ length: 30 }, (_, i) => ({
+      uid: `assignment:${i}`,
+      title: `Lab ${i}, Database Systems`,
+      dueAt: iso(24 * i),
+      alarmsMinutes: [1440, 120],
+    })),
+    NOW,
+  );
+  const get = (href: string, headers: Record<string, string> = {}) =>
+    handleIcs(new Request(`https://app.example${href}`, { headers }));
 
-  it('returns the posted calendar as text/calendar', async () => {
-    const res = await post(new URLSearchParams({ ics }).toString());
+  it('round-trips a compressed calendar through the link', async () => {
+    const href = await icsLink(ics);
+    expect(href.startsWith('/ics?d=')).toBe(true);
+    expect(href.length).toBeLessThan(ics.length / 3); // 30 deadlines -> a short link
+    const res = await get(href, { 'sec-fetch-site': 'same-origin' });
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('text/calendar; charset=utf-8');
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(await res.text()).toBe(ics);
   });
 
-  it('refuses other sites, other methods and non-calendar content', async () => {
-    const body = new URLSearchParams({ ics }).toString();
-    expect((await post(body, { 'sec-fetch-site': 'cross-site' })).status).toBe(403);
-    expect((await post(body, { origin: 'https://evil.example' })).status).toBe(403);
-    expect((await post(new URLSearchParams({ ics: '<html>' }).toString())).status).toBe(400);
+  it('accepts the uncompressed form too', async () => {
+    const r = toBase64Url(new TextEncoder().encode(ics));
+    expect(await (await get(`/ics?r=${r}`)).text()).toBe(ics);
+  });
+
+  it('refuses links from other sites, posts, garbage and non-calendar content', async () => {
+    const href = await icsLink(ics);
+    expect((await get(href, { 'sec-fetch-site': 'cross-site' })).status).toBe(403);
     expect(
-      (await handleIcs(new Request('https://app.example/ics', { method: 'GET' }))).status,
+      (await handleIcs(new Request('https://app.example/ics', { method: 'POST' }))).status,
     ).toBe(405);
+    expect((await get('/ics?d=!!!not-base64')).status).toBe(400);
+    expect((await get(await icsLink('<html>hello</html>'))).status).toBe(400);
+    expect((await get('/ics')).status).toBe(400);
   });
 });

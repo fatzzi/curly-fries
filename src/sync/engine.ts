@@ -79,6 +79,9 @@ export interface SyncOptions {
 
 const SEASONS: Record<string, number> = { winter: 0, spring: 1, summer: 2, fall: 3 };
 
+/** Up to this many visible courses, deadlines are fetched per course instead of user-wide. */
+const PER_COURSE_LIMIT = 12;
+
 /** "Fall 2026" -> sortable number; unknown formats -> null. */
 export function termRank(term: string | null): number | null {
   const m = term ? /\b(winter|spring|summer|fall)\s+(\d{4})\b/i.exec(term) : null;
@@ -208,7 +211,50 @@ export function createSyncEngine(deps: SyncDeps) {
         changes.removedDeadlines.push(...r.removed);
       };
 
-      if (provider.supportsBulkDeadlines) {
+      // Prefer asking only the visible (current-term) courses: `assignment/my` returns every past
+      // term too (on IBA ~900 KB). With many visible courses the single user-wide call is cheaper.
+      const visible = all.filter((c) => !c.isHidden);
+      let deadlinesDone = false;
+      if (
+        provider.supportsSiteAssignments &&
+        visible.length > 0 &&
+        visible.length <= PER_COURSE_LIMIT
+      ) {
+        const cal = await provider.fetchCalendarWindow(now());
+        if (!cal) partial = true;
+        set({ total: visible.length });
+        let n = 0;
+        let failed = 0;
+        const results = await mapPool(visible, 2, async (c) => {
+          const assignments = await provider.fetchSiteAssignments(c.id);
+          if (!assignments) failed++;
+          set({ done: ++n, label: c.title });
+          return { c, assignments };
+        });
+        // If the per-course endpoint fails everywhere, it is probably unsupported: use the bulk path.
+        if (failed < visible.length) {
+          for (const { c, assignments } of results) {
+            const sources: Exclude<DeadlineSource, 'manual'>[] = [];
+            const list: Deadline[] = [];
+            if (assignments) {
+              sources.push('assignment');
+              list.push(...assignments);
+            }
+            if (cal) {
+              sources.push('calendar', 'quiz');
+              const events = assignments ? cal.withoutMirrors : cal.all;
+              list.push(...events.filter((d) => d.courseId === c.id));
+            }
+            applyDeadlines(c.id, list, sources);
+          }
+          if (failed > 0) partial = true;
+          deadlinesDone = true;
+        }
+      }
+
+      if (deadlinesDone) {
+        // Handled per course above.
+      } else if (provider.supportsBulkDeadlines) {
         const { deadlines, sources } = await provider.fetchAllDeadlines(now());
         if (!sources.includes('assignment')) partial = true;
         const byCourse = new Map<string, Deadline[]>();

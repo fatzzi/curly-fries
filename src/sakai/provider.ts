@@ -133,6 +133,39 @@ export class SakaiProvider implements LmsProvider {
     return mapAssignments(await fetchAssignmentsMy(this.client), this.ctx);
   }
 
+  /** Per-course assignments are available (unknown counts as available). */
+  get supportsSiteAssignments(): boolean {
+    return this.can('assignmentsSite');
+  }
+
+  /** One course's assignments, or null if the endpoint failed (expired session still throws). */
+  async fetchSiteAssignments(courseId: string): Promise<Deadline[] | null> {
+    const raw = await this.optional('assignments', () =>
+      fetchAssignmentsForSite(this.client, courseId),
+    );
+    return raw ? mapAssignments(raw, this.ctx, courseId) : null;
+  }
+
+  /**
+   * All calendar deadlines for a window around `now` in one request. `withoutMirrors` drops the
+   * calendar copies of assignment due dates (use it when assignments were fetched too).
+   */
+  async fetchCalendarWindow(
+    now: Date = new Date(),
+  ): Promise<{ all: Deadline[]; withoutMirrors: Deadline[] } | null> {
+    if (!this.can('calendarMy')) return null;
+    const day = (offset: number) =>
+      new Date(now.getTime() + offset * 86_400_000).toISOString().slice(0, 10);
+    const raw = await this.optional('calendar', () =>
+      fetchCalendarMy(this.client, day(-120), day(365)),
+    );
+    if (!raw) return null;
+    return {
+      all: mapCalendarEvents(raw, '', this.ctx),
+      withoutMirrors: mapCalendarEvents(raw, '', this.ctx, { skipAssignmentEvents: true }),
+    };
+  }
+
   /** True when the user-wide endpoints can replace the per-course deadline calls. */
   get supportsBulkDeadlines(): boolean {
     return this.can('assignmentsMy');

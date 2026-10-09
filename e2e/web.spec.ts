@@ -125,15 +125,21 @@ test('calendar tab shows the month and can export to the calendar', async ({ pag
   await button(page, 'Try demo mode').click();
   await tab(page, 'Calendar').click();
   await expect(page.getByRole('button', { name: 'Next month' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Add \d+ upcoming to Calendar$/ })).toBeEnabled();
+  const exportButton = page.getByRole('button', { name: /^Add \d+ upcoming to Calendar$/ });
+  await expect(exportButton).toBeEnabled();
 
-  // The Worker echoes a posted calendar back as text/calendar (what Safari needs for "Add to Calendar").
-  const res = await request.post('/ics', {
-    form: { ics: 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n' },
-    headers: { 'sec-fetch-site': 'same-origin' },
-  });
+  // The button opens a link that carries the calendar; the Worker answers it as text/calendar
+  // (what iPhone Safari needs to offer "Add to Calendar").
+  const opened = page.context().waitForEvent('request', (r) => r.url().includes('/ics?'));
+  await exportButton.click();
+  const href = (await opened).url();
+  expect(href).toMatch(/\/ics\?d=[\w-]+$/);
+  const res = await request.get(href);
   expect(res.status()).toBe(200);
   expect(res.headers()['content-type']).toBe('text/calendar; charset=utf-8');
+  const ics = await res.text();
+  expect(ics).toContain('BEGIN:VEVENT');
+  expect(ics).toContain('TRIGGER:-PT1440M');
   expect(errors).toEqual([]);
 });
 
@@ -147,7 +153,8 @@ test('signs in through the proxy, restores the session after a reload, and probe
   await expect(page.getByText('Demo Student')).toBeVisible();
   await expect(page.getByText('Signed in', { exact: true })).toBeVisible();
 
-  // Sign-in starts a background capability probe; let it finish so the reload doesn't abort it.
+  // Sign-in starts a sync and a capability probe; let both finish so the reload doesn't abort them.
+  await expect(page.getByText(/^Synced /).first()).toBeVisible({ timeout: 15_000 });
   await page.waitForLoadState('networkidle');
   // New page load: the session cookie comes back from the encrypted store, not from a password.
   await page.reload();
