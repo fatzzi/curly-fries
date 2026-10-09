@@ -11,6 +11,9 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { getAuthService, useAuth } from '@/auth';
 import { DbProvider } from '@/db/DbProvider';
 import { registerServiceWorker } from '@/lib/pwa';
+// Defines the background task at module load so the OS can start it (no-op on the web).
+import { applyBackgroundSync } from '@/sync/background';
+import { useAutoSync } from '@/sync/useAutoSync';
 
 /** Restores the session at launch, then shows the app or onboarding depending on auth state. */
 function AuthGate() {
@@ -19,6 +22,11 @@ function AuthGate() {
   useEffect(() => {
     void getAuthService().init();
   }, []);
+
+  useAutoSync();
+  useEffect(() => {
+    if (status !== 'loading') void applyBackgroundSync(status === 'signedIn');
+  }, [status]);
 
   if (status === 'loading') {
     return (

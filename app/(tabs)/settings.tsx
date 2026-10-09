@@ -1,10 +1,16 @@
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
-import { Pressable, Text } from 'react-native';
+import { useState } from 'react';
+import { Pressable, Switch, Text, View } from 'react-native';
 
 import { getAuthService, useAuth } from '@/auth';
 import { Body, Button, Card, Screen, Title } from '@/components/ui';
+import { getBooleanSetting, lastSuccessfulSyncAt, setSetting } from '@/db';
+import { getDb } from '@/db/client';
+import { SyncStatus } from '@/features/sync/SyncStatus';
 import { confirmAction } from '@/lib/confirm';
+import { getSyncEngine, useSync } from '@/sync';
+import { applyBackgroundSync, backgroundSyncSupported } from '@/sync/background';
 
 const STATUS_LABEL = {
   loading: 'Loading',
@@ -13,6 +19,56 @@ const STATUS_LABEL = {
   sessionExpired: 'Session expired',
   demo: 'Demo mode',
 } as const;
+
+function SyncCard() {
+  const status = useAuth((s) => s.status);
+  const running = useSync((s) => s.running);
+  const last = useSync((s) => s.last);
+  const db = getDb();
+  const [background, setBackground] = useState(() => getBooleanSetting(db, 'backgroundSync', true));
+
+  function toggleBackground(on: boolean) {
+    setSetting(db, 'backgroundSync', on ? 'true' : 'false');
+    setBackground(on);
+    void applyBackgroundSync(status === 'signedIn');
+  }
+
+  return (
+    <Card>
+      <Text className="text-lg font-semibold text-ink dark:text-ink-dark">Sync</Text>
+      <SyncStatus lastSyncedAt={lastSuccessfulSyncAt(db)} />
+      {last && last.status !== 'failed' ? (
+        <Body>
+          Last sync: {last.counts.courses} courses, {last.counts.deadlines} deadlines,{' '}
+          {last.counts.files} files, {last.counts.announcements} announcements.
+        </Body>
+      ) : null}
+      <Button
+        title="Sync everything now"
+        loading={running}
+        disabled={status !== 'signedIn' && status !== 'demo'}
+        onPress={() => void getSyncEngine().run({ reason: 'manual', full: true })}
+      />
+      {backgroundSyncSupported ? (
+        <View className="flex-row items-center justify-between gap-3">
+          <Text className="flex-1 text-base text-ink dark:text-ink-dark">
+            Sync in the background (about hourly, when Android allows)
+          </Text>
+          <Switch
+            value={background}
+            onValueChange={toggleBackground}
+            accessibilityLabel="Background sync"
+          />
+        </View>
+      ) : (
+        <Body>
+          This web app syncs when you open it and when you come back to it (iPhone web apps cannot
+          sync in the background).
+        </Body>
+      )}
+    </Card>
+  );
+}
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -67,6 +123,8 @@ export default function SettingsScreen() {
           onPress={confirmSignOut}
         />
       </Card>
+
+      <SyncCard />
 
       <Card>
         <Text className="text-lg font-semibold text-ink dark:text-ink-dark">Developer</Text>

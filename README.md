@@ -10,7 +10,7 @@ An open-source app that syncs a student's **Sakai LMS**: courses, lecture files 
 
 > **Unofficial.** Curly Fries is not affiliated with, endorsed by, or sponsored by Sakai/Apereo or any university. Use it in line with your university's IT policies.
 
-> **Status:** onboarding, login, session handling, capability probe and a Developer screen work against the mock server. The tabs are still placeholders. Next: try it against the real server ([docs/phase-3-testing.md](docs/phase-3-testing.md)), then sync, dashboard, files and reminders. Sakai's response shapes are still assumptions: [docs/sakai-assumptions.md](docs/sakai-assumptions.md).
+> **Status:** sign-in and sync work against IBA's real Sakai through the iPhone web app. Sync pulls courses, deadlines, file listings and announcements into the local database (on open, on return to the app, pull-to-refresh, and hourly in the background on Android). Dashboard, course/file screens and reminders come next. What is verified about Sakai: [docs/sakai-assumptions.md](docs/sakai-assumptions.md).
 
 ## Privacy
 

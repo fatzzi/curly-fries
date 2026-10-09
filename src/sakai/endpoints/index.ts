@@ -27,5 +27,7 @@ export const fetchAssignmentsForSite = (c: SakaiClient, siteId: string) =>
   c.getJson(paths.assignmentsSite(siteId));
 export const fetchCalendarForSite = (c: SakaiClient, siteId: string) =>
   c.getJson(paths.calendarSite(siteId));
-export const fetchAnnouncements = (c: SakaiClient) => c.getJson(paths.announcements);
+/** Sakai defaults to n=3 announcements from the last d=10 days, so ask for a useful window. */
+export const fetchAnnouncements = (c: SakaiClient, n = 50, days = 60) =>
+  c.getJson(`${paths.announcements}?n=${n}&d=${days}`);
 export const fetchLessons = (c: SakaiClient, siteId: string) => c.getJson(paths.lessons(siteId));

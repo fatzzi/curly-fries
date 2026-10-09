@@ -7,7 +7,9 @@ function trackErrors(page: Page) {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(m.text());
+    // Sync asks every course for optional tools (e.g. Lessons); Sakai answers 404 where a tool is
+    // missing and the browser logs that. The app treats it as "no data", so it is not an error here.
+    if (m.type() === 'error' && !/status of 404/.test(m.text())) errors.push(m.text());
   });
   return errors;
 }
@@ -80,6 +82,16 @@ test('demo mode works, survives a reload, and can be exited', async ({ page }) =
   await tab(page, 'Settings').click();
   await button(page, 'Exit demo mode').click();
   await expect(button(page, 'Try demo mode')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('syncs right after sign-in and shows what was synced on Home', async ({ page }) => {
+  const errors = trackErrors(page);
+  await signInToMock(page);
+  await tab(page, 'Home').click();
+  await expect(page.getByText(/^Synced /)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Assignment 2: Trees')).toBeVisible();
+  await expect(page.getByText(/^4 courses · /)).toBeVisible();
   expect(errors).toEqual([]);
 });
 

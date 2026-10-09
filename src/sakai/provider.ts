@@ -15,6 +15,7 @@ import {
   fetchAssignmentsForSite,
   fetchAssignmentsMy,
   fetchCalendarForSite,
+  fetchCalendarMy,
   fetchContent,
   fetchCurrentUser,
   fetchLessons,
@@ -130,6 +131,42 @@ export class SakaiProvider implements LmsProvider {
   /** User-wide assignments (alternative to per-site calls). */
   async listMyAssignments(): Promise<Deadline[]> {
     return mapAssignments(await fetchAssignmentsMy(this.client), this.ctx);
+  }
+
+  /** True when the user-wide endpoints can replace the per-course deadline calls. */
+  get supportsBulkDeadlines(): boolean {
+    return this.can('assignmentsMy');
+  }
+
+  /**
+   * All deadlines in two requests (`assignment/my` + `calendar/my`) instead of two per course. On IBA
+   * this is ~20x fewer requests. Calendar events are fetched for a window around `now` (Sakai's
+   * default window is short); assignment copies in the calendar are dropped.
+   */
+  async fetchAllDeadlines(now: Date = new Date()): Promise<CourseDeadlines> {
+    const deadlines: Deadline[] = [];
+    const sources: CourseDeadlines['sources'] = [];
+    const raw = await this.optional('assignments', () => fetchAssignmentsMy(this.client));
+    if (raw) {
+      deadlines.push(...mapAssignments(raw, this.ctx));
+      sources.push('assignment');
+    }
+    if (this.can('calendarMy')) {
+      const day = (offset: number) =>
+        new Date(now.getTime() + offset * 86_400_000).toISOString().slice(0, 10);
+      const cal = await this.optional('calendar', () =>
+        fetchCalendarMy(this.client, day(-120), day(365)),
+      );
+      if (cal) {
+        deadlines.push(
+          ...mapCalendarEvents(cal, '', this.ctx, {
+            skipAssignmentEvents: sources.includes('assignment'),
+          }),
+        );
+        sources.push('calendar', 'quiz');
+      }
+    }
+    return { deadlines, sources };
   }
 
   async listAnnouncements(): Promise<Announcement[]> {

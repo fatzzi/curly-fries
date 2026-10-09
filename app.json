@@ -21,7 +21,14 @@
       },
       "predictiveBackGestureEnabled": false
     },
-    "plugins": ["expo-router", "expo-dev-client", "expo-font", "expo-sqlite", "expo-secure-store"],
+    "plugins": [
+      "expo-router",
+      "expo-dev-client",
+      "expo-font",
+      "expo-sqlite",
+      "expo-secure-store",
+      "expo-background-task"
+    ],
     "web": {
       "bundler": "metro",
       "output": "single",
