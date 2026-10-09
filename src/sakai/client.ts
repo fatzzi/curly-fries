@@ -316,8 +316,9 @@ export class SakaiClient {
       /* keep '?' */
     }
     const rejected = /invalid (login|user|credentials)|incorrect (user|password)/i.test(res.text);
+    const loggedInPage = /\/portal\/logout/i.test(res.text);
     throw new InvalidCredentialsError(
-      `POST ${res.status}, landed on ${landed}, ${rejected ? 'login error text on page' : 'no login error text'}, ${state.why}. POST trace: ${res.trace ?? 'n/a'}. Session trace: ${state.trace ?? 'n/a'}`,
+      `POST ${res.status}, landed on ${landed}, ${rejected ? 'login error text on page' : 'no login error text'}, ${loggedInPage ? 'page had a logout link' : 'no logout link'}, ${state.why}. POST trace: ${res.trace ?? 'n/a'}. Session trace: ${state.trace ?? 'n/a'}`,
     );
   }
 

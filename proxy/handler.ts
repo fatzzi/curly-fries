@@ -103,9 +103,15 @@ export async function handleProxy(
 
   // Forward only what Sakai needs. Browser identity headers (Origin, Referer, Cookie) are not passed on.
   const baseHeaders = new Headers();
-  for (const name of ['accept', 'accept-language', 'content-type']) {
+  // The browser's User-Agent is passed on: Sakai records it when it starts a logged-in session.
+  for (const name of ['accept', 'accept-language', 'content-type', 'user-agent']) {
     const v = request.headers.get(name);
     if (v) baseHeaders.set(name, v);
+  }
+  // A form POST from a browser carries Sakai's own Origin/Referer (as if typed on Sakai's login page).
+  if (request.method === 'POST') {
+    baseHeaders.set('origin', origin.origin);
+    baseHeaders.set('referer', `${origin.origin}/portal/xlogin`);
   }
 
   // Redirects are followed here, by hand, so cookies set on intermediate hops (Sakai's login does this)
