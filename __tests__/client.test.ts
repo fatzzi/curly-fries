@@ -45,6 +45,13 @@ describe('SakaiClient login', () => {
     });
   });
 
+  it('accepts a login when the session entity hides the user but /direct/user/current shows it (IBA)', async () => {
+    const { client } = makeClient(mockSakai({ directLogin: false, sessionHidesUser: true }).fetch);
+    expect(await client.checkSession()).toBe(false);
+    await client.login('demo', 'demo');
+    expect(await client.checkSession()).toBe(true);
+  });
+
   it('rejects wrong credentials on the form', async () => {
     const { client } = makeClient(mockSakai({ directLogin: false }).fetch);
     await expect(client.login('demo', 'wrong')).rejects.toBeInstanceOf(InvalidCredentialsError);

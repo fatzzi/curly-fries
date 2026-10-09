@@ -25,6 +25,16 @@ export class InvalidCredentialsError extends SakaiError {
   }
 }
 
+/** The password was accepted (the portal shows a signed-in page) but the data API doesn't see the user. */
+export class SessionNotRecognizedError extends SakaiError {
+  constructor(readonly detail?: string) {
+    super(
+      `Signed in, but the server's data API did not recognise the session.${detail ? ` (${detail})` : ''}`,
+      'session_not_recognized',
+    );
+  }
+}
+
 /** `POST /direct/session` isn't available on this instance (use the browser login instead). */
 export class DirectLoginUnavailableError extends SakaiError {
   constructor() {

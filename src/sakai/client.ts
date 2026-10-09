@@ -9,6 +9,7 @@ import {
   NetworkError,
   ParseError,
   SakaiError,
+  SessionNotRecognizedError,
   TimeoutError,
 } from './errors';
 import { paths } from './endpoints/paths';
@@ -258,12 +259,31 @@ export class SakaiClient {
       return { ok: false, why: `session HTTP ${res.status}`, trace };
     if (isHtmlResponse(res)) return { ok: false, why: 'session returned a web page', trace };
     if (res.status < 200 || res.status >= 300) throw new HttpError(res.status);
+    let ok = false;
     try {
-      const ok = sessionHasUser(JSON.parse(res.text));
-      return { ok, why: ok ? 'signed in' : 'session has no user', trace };
+      ok = sessionHasUser(JSON.parse(res.text));
     } catch {
       return { ok: false, why: 'session was not JSON', trace };
     }
+    if (ok) return { ok, why: 'signed in', trace };
+
+    // Some servers (IBA) don't report the user in the session entity even when signed in;
+    // `/direct/user/current` does (anonymous gets an empty id).
+    const user = await this.request(paths.userCurrent);
+    if (user.status >= 200 && user.status < 300 && !isHtmlResponse(user)) {
+      try {
+        const j = JSON.parse(user.text) as { id?: unknown; eid?: unknown };
+        if ((typeof j.id === 'string' && j.id) || (typeof j.eid === 'string' && j.eid))
+          return { ok: true, why: 'signed in (user)', trace };
+      } catch {
+        /* fall through */
+      }
+    }
+    return {
+      ok: false,
+      why: `session has no user; user/current HTTP ${user.status} without id`,
+      trace: `${trace ?? ''} | ${user.trace ?? ''}`,
+    };
   }
 
   /**
@@ -317,6 +337,11 @@ export class SakaiClient {
     }
     const rejected = /invalid (login|user|credentials)|incorrect (user|password)/i.test(res.text);
     const loggedInPage = /\/portal\/logout/i.test(res.text);
+    if (loggedInPage) {
+      throw new SessionNotRecognizedError(
+        `POST ${res.status}, landed on ${landed}, ${state.why}. Session trace: ${state.trace ?? 'n/a'}`,
+      );
+    }
     throw new InvalidCredentialsError(
       `POST ${res.status}, landed on ${landed}, ${rejected ? 'login error text on page' : 'no login error text'}, ${loggedInPage ? 'page had a logout link' : 'no logout link'}, ${state.why}. POST trace: ${res.trace ?? 'n/a'}. Session trace: ${state.trace ?? 'n/a'}`,
     );

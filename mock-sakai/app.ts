@@ -27,6 +27,8 @@ export interface MockOptions {
   directLogin?: boolean;
   /** The `/portal/xlogin` form login works (default true). SSO-only servers don't have it. */
   formLogin?: boolean;
+  /** The session entity never reports the user (seen on IBA); `/direct/user/current` still does. */
+  sessionHidesUser?: boolean;
 }
 
 export interface MockState {
@@ -118,7 +120,9 @@ export function createMockApp(options: MockOptions = {}) {
 
   app.get('/portal', (c) =>
     isAuthed(c.req.header('cookie'))
-      ? c.html('<html><body class="portalBody">My Workspace</body></html>')
+      ? c.html(
+          '<html><body class="portalBody">My Workspace <a href="/portal/logout">Log out</a></body></html>',
+        )
       : c.redirect('/portal/xlogin', 302),
   );
 
@@ -147,7 +151,11 @@ export function createMockApp(options: MockOptions = {}) {
     const f = fixtures();
 
     if (path === 'session/current')
-      return c.json(isAuthed(c.req.header('cookie')) ? f.session : f.expiredSession);
+      return c.json(
+        isAuthed(c.req.header('cookie')) && !options.sessionHidesUser
+          ? f.session
+          : f.expiredSession,
+      );
     // HTML where JSON was expected (what an expired session looks like).
     if (!isAuthed(c.req.header('cookie'))) return c.html(loginPage(url.origin));
 
