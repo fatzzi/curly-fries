@@ -14,10 +14,12 @@ import { registerServiceWorker } from '@/lib/pwa';
 // Defines the background task at module load so the OS can start it (no-op on the web).
 import { applyBackgroundSync } from '@/sync/background';
 import { useAutoSync } from '@/sync/useAutoSync';
+import { useThemeColors } from '@/theme';
 
 /** Restores the session at launch, then shows the app or onboarding depending on auth state. */
 function AuthGate() {
   const status = useAuth((s) => s.status);
+  const colors = useThemeColors();
 
   useEffect(() => {
     void getAuthService().init();
@@ -40,11 +42,26 @@ function AuthGate() {
   const inApp = status !== 'signedOut';
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        // Headers follow the light/dark theme (the default header is always white).
+        headerStyle: { backgroundColor: colors.surface },
+        headerTintColor: colors.ink,
+        headerTitleStyle: { color: colors.ink },
+        headerShadowVisible: false,
+        contentStyle: { backgroundColor: colors.canvas },
+      }}
+    >
       <Stack.Protected guard={inApp}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="relogin" options={{ presentation: 'modal' }} />
         <Stack.Screen name="debug" options={{ headerShown: true, title: 'Developer' }} />
+        <Stack.Screen name="deadline/[id]" options={{ headerShown: true, title: 'Deadline' }} />
+        <Stack.Screen
+          name="deadline/new"
+          options={{ headerShown: true, title: 'New deadline', presentation: 'modal' }}
+        />
       </Stack.Protected>
       <Stack.Protected guard={!inApp}>
         <Stack.Screen name="(auth)" />

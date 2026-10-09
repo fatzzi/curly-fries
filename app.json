@@ -27,7 +27,9 @@
       "expo-font",
       "expo-sqlite",
       "expo-secure-store",
-      "expo-background-task"
+      "expo-background-task",
+      "@react-native-community/datetimepicker",
+      "expo-sharing"
     ],
     "web": {
       "bundler": "metro",

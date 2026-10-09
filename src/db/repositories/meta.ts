@@ -45,7 +45,11 @@ export type SettingKey =
   | 'themePreference'
   | 'backgroundSync'
   | 'wifiOnlyDownloads'
-  | 'reminderOffsetsHours';
+  | 'reminderOffsetsHours'
+  /** The latest term seen; older-term courses are hidden once whenever it changes. */
+  | 'currentTerm'
+  /** Set after the first announcements sync, which marks the backlog as read. */
+  | 'announcementsBaseline';
 
 export function getSetting(db: Db, key: SettingKey): string | null {
   return db.select().from(settings).where(eq(settings.key, key)).get()?.value ?? null;

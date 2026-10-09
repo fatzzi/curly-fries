@@ -50,6 +50,30 @@ export function markAnnouncementRead(db: Db, id: string, isRead = true) {
   db.update(announcements).set({ isRead }).where(eq(announcements.id, id)).run();
 }
 
+export function markAllAnnouncementsRead(db: Db) {
+  db.update(announcements).set({ isRead: true }).run();
+}
+
+/** Latest announcements with their course (null course = site that isn't one of your courses). */
+export function listLatestWithCourse(db: Db, limit = 10) {
+  return db
+    .select({
+      id: announcements.id,
+      title: announcements.title,
+      body: announcements.body,
+      createdAt: announcements.createdAt,
+      isRead: announcements.isRead,
+      courseId: announcements.courseId,
+      courseTitle: courses.title,
+      courseColor: courses.color,
+    })
+    .from(announcements)
+    .leftJoin(courses, eq(announcements.courseId, courses.id))
+    .orderBy(desc(announcements.createdAt))
+    .limit(limit)
+    .all();
+}
+
 export function countUnreadAnnouncements(db: Db): number {
   return db
     .select({ id: announcements.id })

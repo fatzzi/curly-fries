@@ -6,7 +6,7 @@
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/proxy/*"]
+    "run_worker_first": ["/proxy/*", "/ics"]
   },
   "vars": {
     // Sakai servers the proxy may reach (comma-separated origins). Change to your university.

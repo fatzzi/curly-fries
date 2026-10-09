@@ -3,9 +3,13 @@ import { createStore } from 'zustand/vanilla';
 import {
   countCourses,
   finishSyncRun,
+  getSetting,
   lastSuccessfulSyncAt,
   listCourses,
+  markAllAnnouncementsRead,
   markCourseSynced,
+  setCourseHidden,
+  setSetting,
   startSyncRun,
   syncCourseDeadlines,
   syncCourseFiles,
@@ -158,14 +162,29 @@ export function createSyncEngine(deps: SyncDeps) {
       set({ phase: 'courses', done: 0, total: 0, label: null });
       const incoming = await provider.listCourses();
       upsertCourses(db, incoming, { removeMissing: incoming.length > 0 });
-      const all = listCourses(db, { includeHidden: true });
+      let all = listCourses(db, { includeHidden: true });
       counts.courses = all.length;
       const known = new Set(all.map((c) => c.id));
+
+      const ranks = all.map((c) => termRank(c.term)).filter((r): r is number => r !== null);
+      const current = ranks.length ? Math.max(...ranks) : null;
+
+      // When a new term shows up (or on the first sync), hide courses from earlier terms once. The
+      // user can unhide any of them; that choice sticks until the next term starts.
+      if (current !== null) {
+        const currentTerm = all.find((c) => termRank(c.term) === current)?.term ?? null;
+        if (currentTerm && getSetting(db, 'currentTerm') !== currentTerm) {
+          for (const c of all) {
+            const r = termRank(c.term);
+            if (r !== null && r < current && !c.isHidden) setCourseHidden(db, c.id, true);
+          }
+          setSetting(db, 'currentTerm', currentTerm);
+          all = listCourses(db, { includeHidden: true });
+        }
+      }
       bump();
 
       // Which courses get their files refreshed this time.
-      const ranks = all.map((c) => termRank(c.term)).filter((r): r is number => r !== null);
-      const current = ranks.length ? Math.max(...ranks) : null;
       const fileTargets = all.filter(
         (c) =>
           !c.isHidden &&
@@ -241,6 +260,11 @@ export function createSyncEngine(deps: SyncDeps) {
         const list = await provider.listAnnouncements();
         upsertAnnouncements(db, list);
         counts.announcements = list.length;
+        // The first sync brings weeks of backlog; only announcements after it count as unread.
+        if (!getSetting(db, 'announcementsBaseline')) {
+          markAllAnnouncementsRead(db);
+          setSetting(db, 'announcementsBaseline', now().toISOString());
+        }
       } catch (e) {
         if (e instanceof AuthExpiredError || e instanceof NetworkError) throw e;
         partial = true;

@@ -1,4 +1,5 @@
 import { handleProxy, type ProxyEnv } from './handler';
+import { handleIcs } from './ics';
 
 interface Env extends ProxyEnv {
   /** Static assets binding (the exported web app in dist/). */
@@ -11,7 +12,9 @@ interface Env extends ProxyEnv {
  */
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    if (new URL(request.url).pathname.startsWith('/proxy/')) return handleProxy(request, env);
+    const { pathname } = new URL(request.url);
+    if (pathname.startsWith('/proxy/')) return handleProxy(request, env);
+    if (pathname === '/ics') return handleIcs(request);
     return env.ASSETS.fetch(request);
   },
 };

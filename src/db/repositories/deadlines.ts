@@ -3,7 +3,7 @@ import { and, asc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import type { Deadline, DeadlineSource } from '@/domain';
 import { newId } from '@/lib/ids';
 
-import { deadlines, type DeadlineRow } from '../schema';
+import { courses, deadlines, type DeadlineRow } from '../schema';
 import { chunk, likePattern, type Db } from '../types';
 
 export interface SyncDeadlinesResult {
@@ -137,6 +137,81 @@ export function listPending(db: Db, opts: { from?: string | null; limit?: number
     .where(and(...conditions))
     .orderBy(asc(deadlines.dueAt));
   return opts.limit ? q.limit(opts.limit).all() : q.all();
+}
+
+/** A deadline with the bits of its course the UI needs. */
+export type DeadlineWithCourse = DeadlineRow & {
+  courseTitle: string | null;
+  courseColor: string | null;
+};
+
+const withCourse = {
+  id: deadlines.id,
+  courseId: deadlines.courseId,
+  source: deadlines.source,
+  title: deadlines.title,
+  description: deadlines.description,
+  dueAt: deadlines.dueAt,
+  openAt: deadlines.openAt,
+  status: deadlines.status,
+  remoteUrl: deadlines.remoteUrl,
+  isCompletedLocally: deadlines.isCompletedLocally,
+  notificationIds: deadlines.notificationIds,
+  courseTitle: courses.title,
+  courseColor: courses.color,
+};
+
+/** Hidden courses (e.g. past terms) stay out of the dashboard and calendar; manual items always show. */
+const visibleCourse = sql`(${deadlines.courseId} IS NULL OR ${courses.isHidden} = 0)`;
+
+/**
+ * Dashboard list: things still to do, in visible courses, sorted by due date. Overdue items are only
+ * kept for `overdueDays`, and only assignments and manual items (a past calendar event or quiz is
+ * simply over), and not once Sakai has closed the assignment.
+ */
+export function listDashboardDeadlines(
+  db: Db,
+  opts: { now: Date; overdueDays?: number },
+): DeadlineWithCourse[] {
+  const nowIso = opts.now.toISOString();
+  const since = new Date(opts.now.getTime() - (opts.overdueDays ?? 14) * 86_400_000).toISOString();
+  return db
+    .select(withCourse)
+    .from(deadlines)
+    .leftJoin(courses, eq(deadlines.courseId, courses.id))
+    .where(
+      and(
+        visibleCourse,
+        eq(deadlines.isCompletedLocally, false),
+        sql`${deadlines.status} != 'submitted'`,
+        sql`(${deadlines.dueAt} >= ${nowIso} OR (${deadlines.dueAt} >= ${since}
+          AND ${deadlines.source} IN ('assignment', 'manual') AND ${deadlines.status} != 'closed'))`,
+      ),
+    )
+    .orderBy(asc(deadlines.dueAt))
+    .all() as DeadlineWithCourse[];
+}
+
+/** Everything due in [from, to) in visible courses, including done/submitted (for the calendar). */
+export function listCalendarDeadlines(db: Db, from: string, to: string): DeadlineWithCourse[] {
+  return db
+    .select(withCourse)
+    .from(deadlines)
+    .leftJoin(courses, eq(deadlines.courseId, courses.id))
+    .where(and(visibleCourse, gte(deadlines.dueAt, from), lt(deadlines.dueAt, to)))
+    .orderBy(asc(deadlines.dueAt))
+    .all() as DeadlineWithCourse[];
+}
+
+export function getDeadlineWithCourse(db: Db, id: string): DeadlineWithCourse | null {
+  return (
+    (db
+      .select(withCourse)
+      .from(deadlines)
+      .leftJoin(courses, eq(deadlines.courseId, courses.id))
+      .where(eq(deadlines.id, id))
+      .get() as DeadlineWithCourse | undefined) ?? null
+  );
 }
 
 export function listCourseDeadlines(db: Db, courseId: string) {

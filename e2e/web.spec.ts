@@ -91,7 +91,49 @@ test('syncs right after sign-in and shows what was synced on Home', async ({ pag
   await tab(page, 'Home').click();
   await expect(page.getByText(/^Synced /)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Assignment 2: Trees')).toBeVisible();
-  await expect(page.getByText(/^4 courses · /)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('dashboard: groups, mark done with undo, and your own deadline', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  await button(page, 'Try demo mode').click();
+  // Which groups exist depends on the time of day the test runs; demo data always has "Later".
+  await expect(page.getByRole('heading', { name: /^Later · \d+$/ })).toBeVisible();
+
+  const title = 'Assignment 2: Trees';
+  await expect(page.getByText(title)).toBeVisible();
+  await page.getByRole('button', { name: `Mark ${title} done` }).click();
+  await expect(page.getByText(`Marked “${title}” done`)).toBeVisible();
+  await expect(page.getByText(title, { exact: true })).toHaveCount(0);
+  await button(page, 'Undo').click();
+  await expect(page.getByText(title, { exact: true })).toBeVisible();
+
+  await button(page, 'Add your own deadline').click();
+  await page.getByLabel('Title').fill('Print notes');
+  await button(page, 'Save deadline').click();
+  await expect(page.getByText('Print notes')).toBeVisible();
+
+  await page.getByText('Print notes').click();
+  await expect(button(page, 'Delete deadline')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('calendar tab shows the month and can export to the calendar', async ({ page, request }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  await button(page, 'Try demo mode').click();
+  await tab(page, 'Calendar').click();
+  await expect(page.getByRole('button', { name: 'Next month' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Add \d+ upcoming to Calendar$/ })).toBeEnabled();
+
+  // The Worker echoes a posted calendar back as text/calendar (what Safari needs for "Add to Calendar").
+  const res = await request.post('/ics', {
+    form: { ics: 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n' },
+    headers: { 'sec-fetch-site': 'same-origin' },
+  });
+  expect(res.status()).toBe(200);
+  expect(res.headers()['content-type']).toBe('text/calendar; charset=utf-8');
   expect(errors).toEqual([]);
 });
 
