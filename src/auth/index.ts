@@ -1,12 +1,12 @@
 import { useStore } from 'zustand';
 
 import { getDb } from '@/db/client';
-import { NativeCookieJar } from '@/sakai/nativeCookieJar';
 
 import { createAuthService, type AuthService, type AuthState } from './authService';
-import { expoSecretStore } from './secrets';
+import { platformDeps } from './platform';
 
 export type { AuthState, AuthStatus, ConnectResult } from './authService';
+export { platformDeps };
 
 let instance: AuthService | null = null;
 
@@ -14,8 +14,9 @@ let instance: AuthService | null = null;
 export function getAuthService(): AuthService {
   instance ??= createAuthService({
     db: getDb(),
-    secrets: expoSecretStore,
-    createJar: (baseUrl) => new NativeCookieJar(baseUrl),
+    secrets: platformDeps.secrets,
+    createJar: platformDeps.createJar,
+    clientOptions: platformDeps.clientOptions,
   });
   return instance;
 }

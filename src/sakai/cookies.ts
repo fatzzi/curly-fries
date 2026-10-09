@@ -16,8 +16,11 @@ export interface StoredCookie {
 }
 
 export interface CookieJar {
-  /** Cookie header the client must attach itself, or null when native networking attaches cookies. */
-  requestHeader(): Promise<string | null>;
+  /**
+   * Adds whatever this jar needs to an outgoing request: a `Cookie` header (memory jar), a proxy
+   * header (web), or nothing when native networking attaches cookies itself.
+   */
+  attach(headers: Headers): Promise<void>;
   /** Called with every response (the memory jar parses Set-Cookie here). */
   capture(response: Response): void;
   /** Cookies to persist in SecureStore. */
@@ -62,16 +65,26 @@ export function parseSetCookie(line: string): StoredCookie | null {
 export class MemoryCookieJar implements CookieJar {
   private cookies = new Map<string, StoredCookie>();
 
-  async requestHeader() {
-    return this.header();
+  async attach(headers: Headers) {
+    const value = this.header();
+    if (value) headers.set('Cookie', value);
   }
   async downloadHeader() {
     return this.header();
   }
 
-  private header(): string | null {
+  protected header(): string | null {
     const parts = [...this.cookies.values()].map((c) => `${c.name}=${c.value}`);
     return parts.length ? parts.join('; ') : null;
+  }
+
+  /** Applies one Set-Cookie line: stores the cookie, or deletes it if expired or emptied. */
+  protected apply(line: string) {
+    const c = parseSetCookie(line);
+    if (!c) return;
+    const expired = c.expires !== undefined && Date.parse(c.expires) <= Date.now();
+    if (expired || c.value === '') this.cookies.delete(c.name);
+    else this.cookies.set(c.name, c);
   }
 
   capture(response: Response) {
@@ -80,13 +93,7 @@ export class MemoryCookieJar implements CookieJar {
       typeof headers.getSetCookie === 'function'
         ? headers.getSetCookie()
         : splitSetCookie(headers.get('set-cookie') ?? '');
-    for (const line of lines) {
-      const c = parseSetCookie(line);
-      if (!c) continue;
-      const expired = c.expires !== undefined && Date.parse(c.expires) <= Date.now();
-      if (expired || c.value === '') this.cookies.delete(c.name);
-      else this.cookies.set(c.name, c);
-    }
+    for (const line of lines) this.apply(line);
   }
 
   async snapshot() {

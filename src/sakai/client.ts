@@ -25,7 +25,13 @@ export interface RawResponse {
 }
 
 export interface ClientOptions {
+  /** The Sakai server (identity of the session), e.g. https://lms.iba.edu.pk */
   baseUrl: string;
+  /**
+   * Where requests are actually sent when Sakai can't be reached directly (the web build goes through
+   * the Cloudflare Worker at `${location.origin}/proxy`). The real server is named in `X-Sakai-Origin`.
+   */
+  fetchBase?: string;
   jar: CookieJar;
   fetch?: typeof fetch;
   /** Per-request timeout. Generous: some Sakai servers are slow. */
@@ -54,6 +60,7 @@ export const isHtmlResponse = (r: Pick<RawResponse, 'contentType' | 'text'>) =>
  */
 export class SakaiClient {
   readonly baseUrl: string;
+  private readonly fetchBase: string | null;
   private readonly jar: CookieJar;
   private readonly doFetch: typeof fetch;
   private readonly timeoutMs: number;
@@ -71,6 +78,7 @@ export class SakaiClient {
 
   constructor(opts: ClientOptions) {
     this.baseUrl = opts.baseUrl.replace(/\/+$/, '');
+    this.fetchBase = opts.fetchBase ? opts.fetchBase.replace(/\/+$/, '') : null;
     this.jar = opts.jar;
     this.doFetch = opts.fetch ?? ((...args) => fetch(...args));
     this.timeoutMs = opts.timeoutMs ?? 30_000;
@@ -129,11 +137,17 @@ export class SakaiClient {
     try {
       const headers = new Headers(init.headers);
       headers.set('Accept', headers.get('Accept') ?? 'application/json, text/html;q=0.5');
-      const cookie = await this.jar.requestHeader();
-      if (cookie) headers.set('Cookie', cookie);
+      await this.jar.attach(headers);
 
       const url = this.absoluteUrl(path);
-      const res = await this.doFetch(url, { ...init, headers, signal: controller.signal });
+      let target = url;
+      if (this.fetchBase) {
+        // Through the proxy: keep the Sakai path, name the real server in a header.
+        const u = new URL(url);
+        target = `${this.fetchBase}${u.pathname}${u.search}`;
+        headers.set('X-Sakai-Origin', this.baseUrl);
+      }
+      const res = await this.doFetch(target, { ...init, headers, signal: controller.signal });
       this.jar.capture(res);
       const text = await res.text();
       const retryAfter = Number(res.headers.get('retry-after'));
@@ -142,7 +156,8 @@ export class SakaiClient {
         contentType: res.headers.get('content-type') ?? '',
         text,
         ms: Date.now() - started,
-        url: res.url || url,
+        // The proxy reports where redirects ended up; otherwise the runtime's own URL.
+        url: res.headers.get('x-sakai-final-url') || (this.fetchBase ? url : res.url || url),
         // Honour Retry-After (seconds), capped so a bad value can't stall a sync.
         retryAfterMs: retryAfter > 0 ? Math.min(retryAfter, 30) * 1000 : null,
       };

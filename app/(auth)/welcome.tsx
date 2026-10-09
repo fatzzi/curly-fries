@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 
 import { getAuthService } from '@/auth';
 import { Body, Button, Card, Screen, Title } from '@/components/ui';
+import { InstallHint } from '@/features/pwa/InstallHint';
 
 export default function WelcomeScreen() {
   const router = useRouter();
@@ -37,6 +38,8 @@ export default function WelcomeScreen() {
           server, and everything stays on your phone.
         </Body>
       </Card>
+
+      <InstallHint />
 
       <Button title="Connect my university" onPress={() => router.push('/connect')} />
       <Button title="Try demo mode" variant="secondary" onPress={demo} loading={busy} />

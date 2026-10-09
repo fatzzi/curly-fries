@@ -1,9 +1,10 @@
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
-import { Alert, Pressable, Text } from 'react-native';
+import { Pressable, Text } from 'react-native';
 
 import { getAuthService, useAuth } from '@/auth';
 import { Body, Button, Card, Screen, Title } from '@/components/ui';
+import { confirmAction } from '@/lib/confirm';
 
 const STATUS_LABEL = {
   loading: 'Loading',
@@ -18,40 +19,31 @@ export default function SettingsScreen() {
   const { status, baseUrl, user, canSilentRelogin } = useAuth((s) => s);
   const auth = getAuthService();
 
-  function confirmSignOut() {
+  async function confirmSignOut() {
     if (status === 'demo') {
-      Alert.alert('Exit demo mode?', 'The demo data will be removed.', [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Exit demo',
-          style: 'destructive',
-          onPress: () => void auth.signOut({ clearData: true }),
-        },
-      ]);
+      const exit = await confirmAction({
+        title: 'Exit demo mode?',
+        message: 'The demo data will be removed.',
+        confirmText: 'Exit demo',
+        destructive: true,
+      });
+      if (exit) await auth.signOut({ clearData: true });
       return;
     }
-    Alert.alert('Sign out?', 'Your saved password and session are always removed.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign out, keep my data', onPress: () => void auth.signOut({ clearData: false }) },
-      {
-        text: 'Sign out and delete data',
-        style: 'destructive',
-        onPress: () => {
-          Alert.alert(
-            'Delete all local data?',
-            'Synced courses, files, deadlines and downloads will be removed from this phone.',
-            [
-              { text: 'Cancel', style: 'cancel' },
-              {
-                text: 'Delete',
-                style: 'destructive',
-                onPress: () => void auth.signOut({ clearData: true }),
-              },
-            ],
-          );
-        },
-      },
-    ]);
+    const go = await confirmAction({
+      title: 'Sign out?',
+      message: 'Your saved password and session are removed.',
+      confirmText: 'Sign out',
+    });
+    if (!go) return;
+    const wipe = await confirmAction({
+      title: 'Also delete your synced data from this device?',
+      message: 'Courses, files, deadlines and downloads. Choose Keep to stay readable offline.',
+      confirmText: 'Delete data',
+      cancelText: 'Keep data',
+      destructive: true,
+    });
+    await auth.signOut({ clearData: wipe });
   }
 
   return (

@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Share, Switch, Text, View } from 'react-native';
+import { Switch, Text, View } from 'react-native';
 
 import { getAuthService } from '@/auth';
 import { describeError } from '@/auth/messages';
 import { Body, Button, Card, ErrorText, Screen, TextField } from '@/components/ui';
 import { redact } from '@/lib/redact';
+import { shareText } from '@/lib/share';
 import type { RawResponse } from '@/sakai/client';
 import { paths } from '@/sakai/endpoints/paths';
 import type { CapabilityReport, ProbeResult } from '@/sakai/probe';
@@ -30,6 +31,7 @@ export default function DebugScreen() {
   const [opened, setOpened] = useState<Opened | null>(null);
   const [hide, setHide] = useState(true);
   const [custom, setCustom] = useState('/direct/');
+  const [notice, setNotice] = useState<string | null>(null);
 
   if (!client) {
     return (
@@ -75,7 +77,7 @@ export default function DebugScreen() {
 
   const body = opened ? (hide ? redact(opened.res.text) : opened.res.text) : '';
 
-  function share() {
+  async function share() {
     if (!opened) return;
     const head = [
       `GET ${opened.path}`,
@@ -83,7 +85,11 @@ export default function DebugScreen() {
       hide ? '(personal details hidden)' : '(NOT redacted)',
       '',
     ].join('\n');
-    void Share.share({ message: head + body });
+    try {
+      setNotice(await shareText(head + body));
+    } catch {
+      setNotice('Could not share. Select the text above and copy it instead.');
+    }
   }
 
   return (
@@ -148,6 +154,7 @@ export default function DebugScreen() {
               : body}
           </Text>
           <Button title="Share" onPress={share} />
+          {notice ? <Body>{notice}</Body> : null}
         </Card>
       ) : null}
     </Screen>

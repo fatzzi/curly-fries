@@ -10,6 +10,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { getAuthService, useAuth } from '@/auth';
 import { DbProvider } from '@/db/DbProvider';
+import { registerServiceWorker } from '@/lib/pwa';
 
 /** Restores the session at launch, then shows the app or onboarding depending on auth state. */
 function AuthGate() {
@@ -46,6 +47,10 @@ function AuthGate() {
 
 export default function RootLayout() {
   const [queryClient] = useState(() => new QueryClient());
+
+  useEffect(() => {
+    registerServiceWorker();
+  }, []);
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>

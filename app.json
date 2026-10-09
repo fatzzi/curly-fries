@@ -22,6 +22,16 @@
       "predictiveBackGestureEnabled": false
     },
     "plugins": ["expo-router", "expo-dev-client", "expo-font", "expo-sqlite", "expo-secure-store"],
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "name": "Curly Fries",
+      "shortName": "Curly Fries",
+      "description": "Your Sakai courses, files and deadlines in one place. Unofficial.",
+      "themeColor": "#F7B92B",
+      "backgroundColor": "#FFFBF2",
+      "favicon": "./public/favicon.png"
+    },
     "experiments": {
       "typedRoutes": true
     }

@@ -122,11 +122,15 @@ describe('cookies', () => {
   it('memory jar captures, expires, restores and clears', async () => {
     const jar = new MemoryCookieJar();
     jar.capture(new Response('', { headers: { 'set-cookie': 'a=1; Path=/' } }));
-    expect(await jar.requestHeader()).toBe('a=1');
+    const headers = new Headers();
+    await jar.attach(headers);
+    expect(headers.get('cookie')).toBe('a=1');
     jar.capture(
       new Response('', { headers: { 'set-cookie': 'a=; Expires=Thu, 01 Jan 1970 00:00:00 GMT' } }),
     );
-    expect(await jar.requestHeader()).toBeNull();
+    const after = new Headers();
+    await jar.attach(after);
+    expect(after.has('cookie')).toBe(false);
 
     await jar.restore([{ name: 'x', value: 'y' }]);
     expect(await jar.snapshot()).toEqual([{ name: 'x', value: 'y' }]);

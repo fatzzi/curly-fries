@@ -42,3 +42,11 @@ yarn-error.*
 
 # Claude Code local config
 .claude/
+
+# generated for the web build (npm run build:web)
+public/sql-wasm-browser.wasm
+.wrangler/
+.dev.vars
+dist-e2e/
+test-results/
+playwright-report/

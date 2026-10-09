@@ -9,7 +9,12 @@ export function isLocalHost(host: string): boolean {
   return LOCAL_HOSTS.has(host) || host.endsWith('.localhost');
 }
 
-const devBuild = () => typeof __DEV__ !== 'undefined' && __DEV__;
+/**
+ * Plain http to a local host is allowed in development builds, and in the special end-to-end web
+ * build (EXPO_PUBLIC_ALLOW_LOCAL_HTTP=1, see scripts/e2e-build.js). Never in a normal release build.
+ */
+const devBuild = () =>
+  (typeof __DEV__ !== 'undefined' && __DEV__) || process.env.EXPO_PUBLIC_ALLOW_LOCAL_HTTP === '1';
 
 /**
  * Turns whatever the user typed into an origin like `https://lms.example.edu`.

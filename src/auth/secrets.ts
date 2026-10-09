@@ -1,22 +1,15 @@
-import * as SecureStore from 'expo-secure-store';
-
 import type { StoredCookie } from '@/sakai/cookies';
 import type { SakaiUser } from '@/domain';
 
-/** Key/value store for secrets. The app uses SecureStore; tests use an in-memory map. */
+/**
+ * Key/value store for secrets. Native: SecureStore (secureStore.ts). Web: encrypted IndexedDB
+ * (secureStore.web.ts). Tests use an in-memory map. Kept free of platform imports on purpose.
+ */
 export interface SecretStore {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
   delete(key: string): Promise<void>;
 }
-
-export const expoSecretStore: SecretStore = {
-  get: (key) => SecureStore.getItemAsync(key),
-  // AFTER_FIRST_UNLOCK so a background sync can read the session while the phone is locked.
-  set: (key, value) =>
-    SecureStore.setItemAsync(key, value, { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK }),
-  delete: (key) => SecureStore.deleteItemAsync(key),
-};
 
 export class MemorySecretStore implements SecretStore {
   readonly data = new Map<string, string>();

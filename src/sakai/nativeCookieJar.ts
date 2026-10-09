@@ -5,7 +5,7 @@ import type { CookieJar, StoredCookie } from './cookies';
 
 /**
  * The app's cookie jar. React Native's networking layer stores cookies natively and attaches them to
- * `fetch` automatically, so `requestHeader()` is null. This jar only reads and writes that native
+ * `fetch` automatically, so `attach()` does nothing. This jar only reads and writes that native
  * store: to persist the session in SecureStore, restore it at launch, copy cookies out of the login
  * WebView on iOS (WKWebView keeps its own store), and build a header for file downloads.
  *
@@ -14,9 +14,8 @@ import type { CookieJar, StoredCookie } from './cookies';
 export class NativeCookieJar implements CookieJar {
   constructor(private readonly baseUrl: string) {}
 
-  async requestHeader() {
-    return null;
-  }
+  /** Native networking attaches cookies itself. */
+  async attach() {}
 
   capture() {}
 

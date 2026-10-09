@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Switch, Text, View } from 'react-native';
 
-import { getAuthService } from '@/auth';
+import { getAuthService, platformDeps } from '@/auth';
 import { describeError } from '@/auth/messages';
 import { Body, Button, ErrorText, TextField } from '@/components/ui';
 import { DirectLoginUnavailableError } from '@/sakai/errors';
@@ -70,8 +70,9 @@ export function LoginForm({ baseUrl, onSignedIn, onUseBrowser, directAvailable =
                 Stay signed in on this device
               </Text>
               <Body>
-                Saves your password in the phone&apos;s secure storage so the app can sign back in
-                when your session times out.
+                {platformDeps.supportsBrowserLogin
+                  ? 'Saves your password in the phone’s secure storage so the app can sign back in when your session times out.'
+                  : 'Saves your password, encrypted, in this browser only so the app can sign back in when your session times out. Leave off on shared or unlocked devices.'}
               </Body>
             </View>
             <Switch
@@ -84,16 +85,26 @@ export function LoginForm({ baseUrl, onSignedIn, onUseBrowser, directAvailable =
           <Button title="Sign in" onPress={submit} loading={busy} />
         </>
       ) : null}
-      <Button
-        title="Sign in with browser"
-        variant={needsBrowser ? 'primary' : 'secondary'}
-        onPress={onUseBrowser}
-        disabled={busy}
-      />
-      <Body>
-        Browser login works for single sign-on and multi-factor logins. You type your password into
-        your university&apos;s own sign-in page, never into this app.
-      </Body>
+      {platformDeps.supportsBrowserLogin ? (
+        <>
+          <Button
+            title="Sign in with browser"
+            variant={needsBrowser ? 'primary' : 'secondary'}
+            onPress={onUseBrowser}
+            disabled={busy}
+          />
+          <Body>
+            Browser login works for single sign-on and multi-factor logins. You type your password
+            into your university&apos;s own sign-in page, never into this app.
+          </Body>
+        </>
+      ) : needsBrowser || !directAvailable ? (
+        <Body>
+          This university may use single sign-on, which the web version can&apos;t do. Use the
+          Android app instead.
+        </Body>
+      ) : null}
+      {!directAvailable && error ? <ErrorText>{error}</ErrorText> : null}
     </View>
   );
 }

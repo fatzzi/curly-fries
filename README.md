@@ -1,18 +1,27 @@
 # Curly Fries 🍟
 
-An open-source mobile app (iOS + Android) that syncs a student's **Sakai LMS**: courses, lecture files and deadlines, with offline reading and deadline reminders.
+An open-source app that syncs a student's **Sakai LMS**: courses, lecture files and deadlines, with offline reading and deadline reminders. One codebase, three targets:
+
+| Target            | How you get it                                                                  | Status                                                                                 |
+| ----------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| **iPhone**        | Installable web app (PWA): Safari → Add to Home Screen. Free, no Apple account. | Builds and passes browser tests; not yet tried on a real iPhone or against real Sakai. |
+| **Android**       | Native app (development build / APK).                                           | Builds; not yet run on a device.                                                       |
+| **iOS App Store** | Same code via `eas build -p ios`. Needs a paid Apple Developer account.         | Not started.                                                                           |
 
 > **Unofficial.** Curly Fries is not affiliated with, endorsed by, or sponsored by Sakai/Apereo or any university. Use it in line with your university's IT policies.
 
-> **Status:** Phase 3 (auth). Onboarding, direct and browser login, secure session storage, silent re-login, capability probe and a debug screen exist; tabs are still placeholders. Not yet verified on a device or against a real Sakai server: see [docs/phase-3-testing.md](docs/phase-3-testing.md) and [docs/sakai-assumptions.md](docs/sakai-assumptions.md).
+> **Status:** onboarding, login, session handling, capability probe and a Developer screen work against the mock server. The tabs are still placeholders. Next: try it against the real server ([docs/phase-3-testing.md](docs/phase-3-testing.md)), then sync, dashboard, files and reminders. Sakai's response shapes are still assumptions: [docs/sakai-assumptions.md](docs/sakai-assumptions.md).
 
 ## Privacy
 
-No backend, no analytics, no trackers. Nothing leaves your device except requests to your own Sakai server.
+No analytics, no trackers, no accounts with us. See [SECURITY.md](SECURITY.md) for exactly what goes where.
+
+- **Android / iOS apps:** talk straight to your university's Sakai server; data stays on the phone.
+- **iPhone web app:** browsers can't call Sakai directly, so requests pass through a tiny Cloudflare Worker that **you** deploy on your own free account. It is restricted to your university's address and stores nothing.
 
 ## Stack
 
-Expo (SDK 57) · React Native · TypeScript (strict) · Expo Router · NativeWind · TanStack Query · Zustand · zod · date-fns. SQLite/Drizzle, SecureStore, WebView login and notifications arrive in later phases.
+Expo (SDK 57) · React Native (+ react-native-web) · TypeScript (strict) · Expo Router · NativeWind · TanStack Query · Zustand · Drizzle ORM on SQLite (expo-sqlite natively, sql.js in the browser) · zod · date-fns · Cloudflare Workers · Jest · Playwright.
 
 ## Development
 
@@ -22,18 +31,30 @@ Requires Node 20+ (tested on 24).
 npm install
 npm run lint
 npm run typecheck
-npm test
+npm test              # unit tests
+npm run e2e           # browser tests (Chromium + iPhone WebKit); first run: npx playwright install chromium webkit
 ```
 
-This app needs native modules, so it runs as an Expo **development build**, not Expo Go. There are no committed `ios/` or `android/` folders (Continuous Native Generation).
+### Web (iPhone)
 
 ```bash
-npx expo run:android   # needs Android Studio + an emulator or device
-npx expo run:ios       # macOS + Xcode only
-npm start              # start Metro for an installed dev build
+npm run web           # dev server in your browser (Sakai calls need the proxy, see docs/web-deploy.md)
+npm run web:preview   # build and serve the site + proxy locally on :8788
+npm run deploy:web    # publish to your Cloudflare account
 ```
 
-## Mock Sakai server
+Deploy guide: [docs/web-deploy.md](docs/web-deploy.md).
+
+### Android
+
+The native app uses native modules, so it runs as an Expo **development build**, not Expo Go (which is no longer on the iOS App Store for SDK 55+ anyway). There are no committed `ios/` or `android/` folders (Continuous Native Generation).
+
+```bash
+npx eas-cli build --profile development --platform android   # cloud build, no Android SDK needed
+npm start                                                    # then open the installed dev build
+```
+
+### Mock Sakai server
 
 A local fake Sakai 11 (`/direct` API) for development and tests:
 
@@ -45,7 +66,7 @@ npm run mock -- --expired     # start with an expired session (HTML instead of J
 
 While it runs, `POST /__mock/expire` and `POST /__mock/restore` toggle session expiry. Fixtures live in `mock-sakai/fixtures.ts` and are generated relative to the current time; demo mode loads the same data into the app's database.
 
-## Database migrations
+### Database migrations
 
 Schema lives in `src/db/schema.ts`. After changing it, run `npx drizzle-kit generate` and commit the new files in `drizzle/`.
 
