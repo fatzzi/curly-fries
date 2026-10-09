@@ -109,6 +109,7 @@ describe('proxy forwarding', () => {
     expect(login.headers.get('set-cookie')).toBeNull();
     expect(JSON.parse(login.headers.get(PROXY_SET_COOKIE_HEADER)!)).toEqual([
       'JSESSIONID=mock-session-id',
+      'cookiesession1=MOCKLB0123456789',
     ]);
     expect(login.headers.get('cache-control')).toBe('no-store');
     // The browser's cookie header is not what Sakai sees; the form body and content type are forwarded.
@@ -187,14 +188,105 @@ describe('proxy forwarding', () => {
   });
 
   it('does not follow a redirect to another site (SSO) and says where it went', async () => {
+    const upstream = (async () =>
+      new Response(null, {
+        status: 302,
+        headers: { location: 'https://sso.other.org/cas/login' },
+      })) as typeof fetch;
+    const res = await call('/portal/xlogin', {}, PROXY_ENV, upstream);
+    expect(res.status).toBe(502);
+    expect(res.headers.get('x-sakai-final-url')).toBe('https://sso.other.org/cas/login');
+    expect(await res.text()).not.toContain('sso.other');
+  });
+
+  it('refuses an upstream that already ended up on another origin', async () => {
     const upstream = (async () => {
       const res = new Response('<html>sso</html>', { headers: { 'content-type': 'text/html' } });
       Object.defineProperty(res, 'url', { value: 'https://sso.other.org/cas/login' });
       return res;
     }) as typeof fetch;
-    const res = await call('/portal/xlogin', {}, PROXY_ENV, upstream);
+    expect((await call('/portal/xlogin', {}, PROXY_ENV, upstream)).status).toBe(502);
+  });
+});
+
+describe('proxy redirects (login sets cookies on a redirect hop)', () => {
+  const hop = (status: number, location: string, setCookies: string[] = []): Response => {
+    const res = new Response(null, { status, headers: { location } });
+    for (const c of setCookies) res.headers.append('set-cookie', c);
+    return res;
+  };
+
+  it('keeps cookies from every hop, sends them on the next hop, and turns POST into GET', async () => {
+    const seen: { url: string; method: string; cookie: string | null; body: boolean }[] = [];
+    const upstream = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const headers = new Headers(init?.headers);
+      seen.push({
+        url,
+        method: init?.method ?? 'GET',
+        cookie: headers.get('cookie'),
+        body: init?.body !== undefined,
+      });
+      if (url.endsWith('/portal/relogin'))
+        return hop(302, '/portal', ['JSESSIONID=authed; Path=/', 'extra=1; Path=/']);
+      return new Response('<html>portal</html>', {
+        headers: { 'content-type': 'text/html', 'set-cookie': 'final=2; Path=/' },
+      });
+    }) as typeof fetch;
+
+    const res = await call(
+      '/portal/relogin',
+      {
+        method: 'POST',
+        headers: {
+          [PROXY_COOKIE_HEADER]: 'JSESSIONID=anon; cookiesession1=lb',
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+        body: 'eid=a&pw=b',
+      },
+      PROXY_ENV,
+      upstream,
+    );
+
+    expect(res.status).toBe(200);
+    expect(seen[0]).toMatchObject({
+      method: 'POST',
+      body: true,
+      cookie: 'JSESSIONID=anon; cookiesession1=lb',
+    });
+    // Second hop: GET without a body, carrying the cookies the first hop set (JSESSIONID replaced).
+    expect(seen[1]).toMatchObject({ method: 'GET', body: false });
+    expect(seen[1]!.url).toBe(`${BASE}/portal`);
+    expect(seen[1]!.cookie).toContain('JSESSIONID=authed');
+    expect(seen[1]!.cookie).toContain('cookiesession1=lb');
+    expect(seen[1]!.cookie).toContain('extra=1');
+    // The browser is told about every cookie, including the one from the redirect hop.
+    expect(JSON.parse(res.headers.get(PROXY_SET_COOKIE_HEADER)!)).toEqual([
+      'JSESSIONID=authed',
+      'extra=1',
+      'final=2',
+    ]);
+    expect(res.headers.get('x-sakai-final-url')).toBe(`${BASE}/portal`);
+  });
+
+  it('keeps the method for 307/308 redirects', async () => {
+    const methods: string[] = [];
+    const upstream = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      methods.push(init?.method ?? 'GET');
+      return methods.length === 1 ? hop(307, '/direct/x') : new Response('{}', { status: 200 });
+    }) as typeof fetch;
+    await call('/direct/y', { method: 'POST', body: 'a=b' }, PROXY_ENV, upstream);
+    expect(methods).toEqual(['POST', 'POST']);
+  });
+
+  it('gives up on redirect loops', async () => {
+    let calls = 0;
+    const upstream = (async () => {
+      calls++;
+      return hop(302, '/direct/loop');
+    }) as typeof fetch;
+    const res = await call('/direct/loop', {}, PROXY_ENV, upstream);
     expect(res.status).toBe(502);
-    expect(res.headers.get('x-sakai-final-url')).toBe('https://sso.other.org/cas/login');
-    expect(await res.text()).not.toContain('sso');
+    expect(calls).toBeLessThanOrEqual(10);
   });
 });

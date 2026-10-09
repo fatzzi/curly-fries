@@ -248,7 +248,7 @@ describe('browser (WebView) sign-in', () => {
       user: { displayName: 'Demo Student' },
     });
     expect(await loadCredentials(secrets)).toBeNull();
-    expect((await loadSession(secrets))?.cookies).toHaveLength(1);
+    expect((await loadSession(secrets))?.cookies.map((c) => c.name)).toContain('JSESSIONID');
   });
 
   it('returns false while the WebView is not logged in yet', async () => {

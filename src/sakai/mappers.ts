@@ -244,6 +244,19 @@ function assignmentStatus(
 }
 
 /**
+ * Newer Sakai lists the signed-in student's submissions on the assignment. The element shape is not
+ * confirmed yet, so look for the usual flags and treat anything unrecognised as "not submitted".
+ */
+function hasSubmitted(submissions: unknown[] | null | undefined): boolean | undefined {
+  if (!submissions || submissions.length === 0) return undefined;
+  return submissions.some((s) => {
+    if (!s || typeof s !== 'object') return false;
+    const o = s as Record<string, unknown>;
+    return o.submitted === true || o.userSubmission === true || Boolean(o.dateSubmitted);
+  });
+}
+
+/**
  * Assignments from `/direct/assignment/my.json` or `/direct/assignment/site/{id}.json`.
  * Items without a due date or site are skipped (nothing to remind about).
  */
@@ -253,7 +266,8 @@ export function mapAssignments(raw: unknown, ctx: MapContext, fallbackSiteId?: s
   let skipped = 0;
   for (const a of items) {
     const courseId = a.context || fallbackSiteId;
-    const dueAt = toIso(a.dueTime ?? a.dueDate);
+    // Newer Sakai also sends pre-formatted *TimeString fields; use them if the Instant is missing.
+    const dueAt = toIso(a.dueTime ?? a.dueDate ?? a.dueTimeString);
     if (!courseId || !dueAt || a.draft) {
       skipped++;
       continue;
@@ -265,8 +279,11 @@ export function mapAssignments(raw: unknown, ctx: MapContext, fallbackSiteId?: s
       title: a.title?.trim() || 'Untitled assignment',
       description: sanitizeHtml(a.instructions) || null,
       dueAt,
-      openAt: toIso(a.openTime ?? a.openDate),
-      status: assignmentStatus(a.status, a.submitted ?? a.userSubmission),
+      openAt: toIso(a.openTime ?? a.openDate ?? a.openTimeString),
+      status: assignmentStatus(
+        a.status,
+        a.submitted ?? a.userSubmission ?? hasSubmitted(a.submissions),
+      ),
       remoteUrl: portalSiteUrl(ctx.baseUrl, courseId),
     });
   }
@@ -276,25 +293,39 @@ export function mapAssignments(raw: unknown, ctx: MapContext, fallbackSiteId?: s
 
 const QUIZ_LIKE = /\b(quiz|exam|test|midterm|final)\b/i;
 
-/** Calendar events (`/direct/calendar/site/{siteId}.json`); quiz/exam-like events get source 'quiz'. */
-export function mapCalendarEvents(raw: unknown, siteId: string, ctx: MapContext): Deadline[] {
+/**
+ * Calendar events (`/direct/calendar/site/{siteId}.json` or `/direct/calendar/my.json`); quiz/exam-like
+ * events get source 'quiz'. `siteId` is only a fallback for events that don't name their site.
+ *
+ * Sakai also puts every assignment due date into the calendar (those events carry `assignmentId`).
+ * With `skipAssignmentEvents` (use it whenever assignments are fetched too) they are dropped so the
+ * same deadline isn't listed twice.
+ */
+export function mapCalendarEvents(
+  raw: unknown,
+  siteId: string,
+  ctx: MapContext,
+  opts: { skipAssignmentEvents?: boolean } = {},
+): Deadline[] {
   const items = parseItems(calendarEventSchema, raw, 'calendar', 'calendar_collection');
   const out: Deadline[] = [];
   for (const e of items) {
     const eventId = e.eventId ?? e.id;
     const dueAt = toIso(e.firstTime ?? e.startTime);
-    if (!eventId || !dueAt) continue;
+    const course = e.siteId || siteId;
+    if (!eventId || !dueAt || !course) continue;
+    if (opts.skipAssignmentEvents && e.assignmentId) continue;
     const title = e.title?.trim() || 'Untitled event';
     out.push({
-      id: `calendar:${siteId}:${eventId}`,
-      courseId: e.siteId || siteId,
+      id: `calendar:${course}:${eventId}`,
+      courseId: course,
       source: QUIZ_LIKE.test(`${e.type ?? ''} ${title}`) ? 'quiz' : 'calendar',
       title,
       description: sanitizeHtml(e.description) || null,
       dueAt,
       openAt: null,
       status: 'unknown',
-      remoteUrl: portalSiteUrl(ctx.baseUrl, e.siteId || siteId),
+      remoteUrl: portalSiteUrl(ctx.baseUrl, course),
     });
   }
   return out;

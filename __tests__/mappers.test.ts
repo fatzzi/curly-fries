@@ -182,7 +182,9 @@ describe('mapAssignments', () => {
 
 describe('mapCalendarEvents', () => {
   it('flags quiz/exam events and skips events without a time', () => {
-    const cs = mapCalendarEvents(fx.calendar['cs201-f26'], 'cs201-f26', ctx);
+    const cs = mapCalendarEvents(fx.calendar['cs201-f26'], 'cs201-f26', ctx, {
+      skipAssignmentEvents: true,
+    });
     expect(cs.map((d) => [d.title, d.source])).toEqual([
       ['Quiz 2', 'quiz'],
       ['Lecture', 'calendar'],

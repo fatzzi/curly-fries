@@ -41,7 +41,7 @@ export function mapFixtures(fx: Fixtures): FixtureData {
     ),
     deadlines: [
       ...mapAssignments(fx.assignmentsBySite[course.id], ctx, course.id),
-      ...mapCalendarEvents(fx.calendar[course.id], course.id, ctx),
+      ...mapCalendarEvents(fx.calendar[course.id], course.id, ctx, { skipAssignmentEvents: true }),
     ],
   }));
   return { user: mapUser(fx.user), courses, announcements: mapAnnouncements(fx.announcements) };

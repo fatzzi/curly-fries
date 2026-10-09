@@ -32,6 +32,7 @@ import {
   mergeFiles,
 } from './mappers';
 import type { Capabilities } from './probe';
+import { extractCollection } from './schemas';
 
 export interface CourseDeadlines {
   deadlines: Deadline[];
@@ -61,8 +62,27 @@ export class SakaiProvider implements LmsProvider {
     return user;
   }
 
+  /** Pages through `site.json` until a page adds nothing new (the server may cap the page size). */
   async listCourses(): Promise<Course[]> {
-    return mapSites(await fetchSites(this.client));
+    const LIMIT = 100;
+    const MAX_PAGES = 20;
+    const seen = new Set<string>();
+    const all: unknown[] = [];
+    let start = 1;
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const items =
+        extractCollection(await fetchSites(this.client, start, LIMIT), 'site_collection') ?? [];
+      const fresh = items.filter((item) => {
+        const id = (item as { id?: unknown } | null)?.id;
+        if (id === undefined || id === null || seen.has(String(id))) return false;
+        seen.add(String(id));
+        return true;
+      });
+      if (fresh.length === 0) break;
+      all.push(...fresh);
+      start += items.length;
+    }
+    return mapSites({ site_collection: all });
   }
 
   async listFiles(courseId: string): Promise<FileNode[]> {
@@ -96,7 +116,10 @@ export class SakaiProvider implements LmsProvider {
         fetchCalendarForSite(this.client, courseId),
       );
       if (raw) {
-        const events = mapCalendarEvents(raw, courseId, this.ctx);
+        // Calendar copies of assignment due dates are dropped when assignments were fetched too.
+        const events = mapCalendarEvents(raw, courseId, this.ctx, {
+          skipAssignmentEvents: sources.includes('assignment'),
+        });
         deadlines.push(...events);
         sources.push('calendar', 'quiz');
       }

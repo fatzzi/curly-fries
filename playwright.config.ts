@@ -23,7 +23,8 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: 'npx tsx mock-sakai/server.ts',
+      // IBA-like: only the portal form logs in (POST /direct/session is disabled).
+      command: 'npx tsx mock-sakai/server.ts --no-direct-login',
       url: 'http://localhost:8787/portal/xlogin',
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,

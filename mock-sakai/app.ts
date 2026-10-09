@@ -3,8 +3,14 @@ import { Hono } from 'hono';
 import { buildFixtures, MOCK_BASE_URL } from './fixtures';
 
 /**
- * Mock Sakai 11 server (Entity Broker `/direct` API). Framework-level only, so it can be tested with
- * `app.request()` without opening a port. `server.ts` serves it for `npm run mock`.
+ * Mock Sakai server (Entity Broker `/direct` API), modelled on what was observed on IBA's server:
+ *  - portal form login (`/portal/xlogin` -> POST `/portal/relogin`, fields eid/pw/submit);
+ *  - an anonymous JSESSIONID on the first request, replaced by an authenticated one at login;
+ *  - a second "sticky" load-balancer cookie (`cookiesession1`) on every response;
+ *  - `POST /direct/session` disabled (the default; see `directLogin`);
+ *  - paged `site.json` (`_start`/`_limit`) and `calendar/my.json`.
+ * Framework-level only, so it can be tested with `app.request()` without opening a port.
+ * `server.ts` serves it for `npm run mock`.
  *
  * Demo login: username `demo`, password `demo`.
  * Modes: `slowMs` delays every /direct response; `expired` makes the session look logged out
@@ -17,6 +23,10 @@ export interface MockOptions {
   slowMs?: number;
   expired?: boolean;
   baseUrl?: string;
+  /** `POST /direct/session` login works (default true). IBA-like servers have it disabled. */
+  directLogin?: boolean;
+  /** The `/portal/xlogin` form login works (default true). SSO-only servers don't have it. */
+  formLogin?: boolean;
 }
 
 export interface MockState {
@@ -25,10 +35,18 @@ export interface MockState {
 }
 
 const SESSION_ID = 'mock-session-id';
+const STICKY = 'cookiesession1=MOCKLB0123456789; Path=/; HttpOnly';
 
-const LOGIN_HTML = `<!DOCTYPE html><html><head><title>Login</title></head><body>
-<form method="post" action="/portal/xlogin"><input name="eid"><input name="pw" type="password"><button>Login</button></form>
-</body></html>`;
+function loginPage(origin: string, error = false) {
+  return `<!DOCTYPE html><html><head><title>Login Required - Sakai</title></head><body>
+${error ? '<div class="alert">Invalid login</div>' : ''}
+<form id="Mrphs-xlogin" method="post" action="${origin}/portal/relogin" >
+<h1>Login Required</h1><fieldset>
+<label for="eid">user id</label><input name="eid" id="eid" value="" type="text" autocomplete="username" size="15"/>
+<label for="pw">password</label><input name="pw" id="pw" value="" type="password" autocomplete="current-password" size="15"/>
+<p class="buttons"><input name="submit" type="submit" id="submit" value="Log in"/></p>
+</fieldset></form></body></html>`;
+}
 
 const MINIMAL_PDF = `%PDF-1.4
 1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
@@ -46,12 +64,30 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function createMockApp(options: MockOptions = {}) {
   const state: MockState = { slowMs: options.slowMs ?? 0, expired: options.expired ?? false };
+  const directLogin = options.directLogin ?? true;
+  const formLogin = options.formLogin ?? true;
   const now = options.now ?? (() => new Date());
   const fixtures = () => buildFixtures(now(), options.baseUrl ?? MOCK_BASE_URL);
   const app = new Hono();
+  let anonymous = 0;
 
+  const cookieNames = (cookie: string | undefined) => (cookie ?? '').split(/;\s*/).filter(Boolean);
   const isAuthed = (cookie: string | undefined) =>
-    !state.expired && (cookie ?? '').split(/;\s*/).includes(`JSESSIONID=${SESSION_ID}`);
+    !state.expired && cookieNames(cookie).includes(`JSESSIONID=${SESSION_ID}`);
+
+  // Every response carries the sticky load-balancer cookie; a first-time visitor also gets an
+  // anonymous session cookie (as a real Sakai does), which login later replaces.
+  app.use('*', async (c, next) => {
+    await next();
+    c.res.headers.append('Set-Cookie', STICKY);
+    const hasSession = cookieNames(c.req.header('cookie')).some((p) => p.startsWith('JSESSIONID='));
+    if (!hasSession && !c.res.headers.getSetCookie().some((l) => l.startsWith('JSESSIONID='))) {
+      c.res.headers.append(
+        'Set-Cookie',
+        `JSESSIONID=anon-${++anonymous}; Path=/; Secure; HttpOnly; SameSite=None`,
+      );
+    }
+  });
 
   app.post('/__mock/expire', (c) => {
     state.expired = true;
@@ -62,11 +98,34 @@ export function createMockApp(options: MockOptions = {}) {
     return c.json({ expired: false });
   });
 
-  app.get('/portal/xlogin', (c) => c.html(LOGIN_HTML));
+  // ---- portal form login (what a browser does)
+  app.get('/portal/xlogin', (c) =>
+    formLogin ? c.html(loginPage(new URL(c.req.url).origin)) : c.text('Not found', 404),
+  );
 
-  // Direct login: POST /direct/session with _username/_password. Returns the session id (201).
+  app.post('/portal/relogin', async (c) => {
+    if (!formLogin) return c.text('Not found', 404);
+    const form = await c.req.parseBody();
+    const origin = new URL(c.req.url).origin;
+    if (form.eid === 'demo' && form.pw === 'demo') {
+      state.expired = false;
+      // The session id changes at login; the redirect to the portal is a separate hop.
+      c.header('Set-Cookie', `JSESSIONID=${SESSION_ID}; Path=/; Secure; HttpOnly; SameSite=None`);
+      return c.redirect('/portal', 302);
+    }
+    return c.html(loginPage(origin, true));
+  });
+
+  app.get('/portal', (c) =>
+    isAuthed(c.req.header('cookie'))
+      ? c.html('<html><body class="portalBody">My Workspace</body></html>')
+      : c.redirect('/portal/xlogin', 302),
+  );
+
+  // ---- direct login: POST /direct/session with _username/_password (disabled on IBA-like servers)
   app.post('/direct/session', async (c) => {
     if (state.slowMs) await sleep(state.slowMs);
+    if (!directLogin) return c.text('Not found', 404);
     const form = await c.req.parseBody();
     if (form._username === 'demo' && form._password === 'demo') {
       state.expired = false;
@@ -77,27 +136,45 @@ export function createMockApp(options: MockOptions = {}) {
   });
 
   app.get('/access/content/*', (c) => {
-    if (!isAuthed(c.req.header('cookie'))) return c.html(LOGIN_HTML);
+    if (!isAuthed(c.req.header('cookie'))) return c.html(loginPage(new URL(c.req.url).origin));
     return new Response(MINIMAL_PDF, { headers: { 'Content-Type': 'application/pdf' } });
   });
 
   app.get('/direct/*', async (c) => {
     if (state.slowMs) await sleep(state.slowMs);
-    const path = new URL(c.req.url).pathname.replace(/^\/direct\//, '').replace(/\.json$/, '');
+    const url = new URL(c.req.url);
+    const path = url.pathname.replace(/^\/direct\//, '').replace(/\.json$/, '');
     const f = fixtures();
 
     if (path === 'session/current')
       return c.json(isAuthed(c.req.header('cookie')) ? f.session : f.expiredSession);
-    if (!isAuthed(c.req.header('cookie'))) return c.html(LOGIN_HTML); // HTML where JSON was expected
+    // HTML where JSON was expected (what an expired session looks like).
+    if (!isAuthed(c.req.header('cookie'))) return c.html(loginPage(url.origin));
 
     const siteMatch = (prefix: string) =>
       path.startsWith(`${prefix}/`) ? decodeURIComponent(path.slice(prefix.length + 1)) : null;
     const notFound = () => c.json({ error: 'not found' }, 404);
 
     if (path === 'user/current') return c.json(f.user);
-    if (path === 'site') return c.json(f.sites);
+    if (path === 'site') {
+      // Paging like Sakai: _start is 1-based, _limit may be capped by the server (here: 50).
+      const all = (f.sites.site_collection ?? []) as unknown[];
+      const limit = Math.min(
+        Number(url.searchParams.get('_limit') ?? all.length) || all.length,
+        50,
+      );
+      const start = Math.max(Number(url.searchParams.get('_start') ?? 1) || 1, 1);
+      return c.json({ site_collection: all.slice(start - 1, start - 1 + limit) });
+    }
     if (path === 'assignment/my') return c.json(f.assignmentsMy);
     if (path === 'announcement/user') return c.json(f.announcements);
+    if (path === 'calendar/my') {
+      const events = Object.values(f.calendar).flatMap(
+        (c2) =>
+          ((c2 as { calendar_collection?: unknown[] }).calendar_collection ?? []) as unknown[],
+      );
+      return c.json({ calendar_collection: events });
+    }
     if (path === 'describe')
       return c.text(
         'Entity providers: session, user, site, content, assignment, calendar, announcement, lessons',

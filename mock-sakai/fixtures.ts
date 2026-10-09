@@ -159,7 +159,8 @@ export function buildFixtures(now: Date = new Date(), baseUrl: string = MOCK_BAS
     id: string,
     context: string,
     title: string,
-    due: number | string | null,
+    /** epoch millis, a Sakai time string, an object form (e.g. java.time.Instant), or no due date */
+    due: number | string | Json | null,
     status: string,
     extra: Json = {},
   ): Json => ({
@@ -170,6 +171,7 @@ export function buildFixtures(now: Date = new Date(), baseUrl: string = MOCK_BAS
     instructions: `<p>Complete <b>${title}</b>.</p><script>alert(1)</script><p onclick="x()">Submit via the Assignments tool.</p>`,
     openTime: timeObj(t - 10 * DAY),
     dueTime: typeof due === 'number' ? timeObj(due) : due,
+    dueTimeString: typeof due === 'number' ? new Date(due).toISOString() : undefined,
     closeTime: typeof due === 'number' ? timeObj(due + 2 * DAY) : null,
     entityURL: `${baseUrl}/direct/assignment/${id}`,
     ...extra,
@@ -182,12 +184,22 @@ export function buildFixtures(now: Date = new Date(), baseUrl: string = MOCK_BAS
     assignment('a-cs-2', 'cs201-f26', 'Assignment 2: Trees', t + 20 * HOUR, 'OPEN'),
     assignment('a-cs-3', 'cs201-f26', 'Assignment 3: Graphs', t + 9 * DAY, 'OPEN'),
     assignment('a-acf-1', 'acf301-f26', 'Case Study: WACC', t + 2 * HOUR + 30 * 60_000, 'OPEN'),
-    assignment('a-acf-2', 'acf301-f26', 'Problem Set 4', t + 4 * DAY, 'OPEN'),
+    // Time as java.time.Instant serialised field by field (seen in newer Sakai).
+    assignment(
+      'a-acf-2',
+      'acf301-f26',
+      'Problem Set 4',
+      { epochSecond: Math.floor((t + 4 * DAY) / 1000), nano: 0 },
+      'OPEN',
+    ),
     assignment('a-mgt-1', 'mgt210-f26', 'Reflection Paper', t - 1 * DAY, 'OPEN'), // overdue
     assignment('a-mgt-2', 'mgt210-f26', 'Group Presentation', sakaiTime(t + 16 * DAY), 'OPEN'), // string time
     assignment('a-mgt-3', 'mgt210-f26', 'Ungraded participation', null, 'OPEN'), // no due date
     assignment('a-mgt-4', 'mgt210-f26', 'Draft assignment', t + 30 * DAY, 'DRAFT', { draft: true }),
-    assignment('a-eco-1', 'eco101-s26', 'Final essay', t - 200 * DAY, 'CLOSED'),
+    // Submission recorded only in the nested list (no top-level flag).
+    assignment('a-eco-1', 'eco101-s26', 'Final essay', t - 200 * DAY, 'CLOSED', {
+      submissions: [{ submitted: true, dateSubmitted: t - 201 * DAY }],
+    }),
   ];
 
   const assignmentsBySite: Record<string, Json> = {};
@@ -212,6 +224,15 @@ export function buildFixtures(now: Date = new Date(), baseUrl: string = MOCK_BAS
         description: '<p>Chapters 3-5</p>',
         firstTime: timeObj(t + 3 * DAY + 3 * HOUR),
         duration: 3_600_000,
+      },
+      {
+        // Sakai mirrors assignment due dates into the calendar; these carry `assignmentId`.
+        eventId: 'ev-asg-cs-2',
+        siteId: 'cs201-f26',
+        title: 'Assignment 2: Trees',
+        type: 'Deadline',
+        assignmentId: 'a-cs-2',
+        firstTime: timeObj(t + 20 * HOUR),
       },
       {
         eventId: 'ev-cs-lec',

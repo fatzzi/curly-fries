@@ -62,6 +62,8 @@ A local fake Sakai 11 (`/direct` API) for development and tests:
 npm run mock                  # http://localhost:8787, login demo / demo
 npm run mock -- --slow=1500   # add latency to every response
 npm run mock -- --expired     # start with an expired session (HTML instead of JSON)
+npm run mock -- --no-direct-login   # like IBA: sign-in only works through the portal form
+npm run mock -- --no-form-login     # sign-in only works through POST /direct/session
 ```
 
 While it runs, `POST /__mock/expire` and `POST /__mock/restore` toggle session expiry. Fixtures live in `mock-sakai/fixtures.ts` and are generated relative to the current time; demo mode loads the same data into the app's database.

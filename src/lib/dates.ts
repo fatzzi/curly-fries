@@ -10,8 +10,14 @@ export function toIso(value: unknown): string | null {
   if (value === null || value === undefined) return null;
 
   if (typeof value === 'object') {
-    const t = (value as { time?: unknown }).time;
-    return t === undefined ? null : toIso(t);
+    const o = value as { time?: unknown; epochSecond?: unknown; nano?: unknown };
+    // java.time.Instant serialised field by field (newer Sakai): { epochSecond, nano }
+    if (typeof o.epochSecond === 'number') {
+      return safeIso(
+        o.epochSecond * 1000 + (typeof o.nano === 'number' ? Math.floor(o.nano / 1e6) : 0),
+      );
+    }
+    return o.time === undefined ? null : toIso(o.time);
   }
 
   if (typeof value === 'number') {
@@ -33,7 +39,8 @@ export function toIso(value: unknown): string | null {
       const ms = s.length === 17 ? Number(s.slice(14, 17)) : 0;
       return safeIso(Date.UTC(y, mo - 1, d, h, mi, se, ms));
     }
-    if (/^\d{9,13}$/.test(s)) return fromEpoch(Number(s));
+    // Epoch millis, or epoch seconds with a fraction (java.time.Instant as a decimal number).
+    if (/^\d{9,13}(\.\d+)?$/.test(s)) return fromEpoch(Number(s));
 
     const parsed = Date.parse(s);
     return Number.isNaN(parsed) ? null : safeIso(parsed);

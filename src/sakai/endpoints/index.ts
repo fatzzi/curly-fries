@@ -5,7 +5,19 @@ import { paths } from './paths';
 export { paths };
 
 export const fetchCurrentUser = (c: SakaiClient) => c.getJson(paths.userCurrent);
-export const fetchSites = (c: SakaiClient) => c.getJson(paths.sites);
+/** Sakai pages `site.json` (`_start` is 1-based; the server may cap `_limit`). */
+export const fetchSites = (c: SakaiClient, start?: number, limit?: number) =>
+  c.getJson(
+    start === undefined && limit === undefined
+      ? paths.sites
+      : `${paths.sites}?_start=${start ?? 1}&_limit=${limit ?? 100}`,
+  );
+export const fetchCalendarMy = (c: SakaiClient, firstDate?: string, lastDate?: string) => {
+  const q = [firstDate && `firstDate=${firstDate}`, lastDate && `lastDate=${lastDate}`].filter(
+    Boolean,
+  );
+  return c.getJson(q.length ? `${paths.calendarMy}?${q.join('&')}` : paths.calendarMy);
+};
 export const fetchContent = (c: SakaiClient, siteId: string) => c.getJson(paths.content(siteId));
 export const fetchAssignmentsMy = (c: SakaiClient) => c.getJson(paths.assignmentsMy);
 export const fetchAssignmentsForSite = (c: SakaiClient, siteId: string) =>

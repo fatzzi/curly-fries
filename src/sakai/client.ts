@@ -12,6 +12,7 @@ import {
   TimeoutError,
 } from './errors';
 import { paths } from './endpoints/paths';
+import { parseLoginForm } from './loginForm';
 import { sessionHasUser } from './mappers';
 
 export interface RawResponse {
@@ -254,10 +255,50 @@ export class SakaiClient {
   }
 
   /**
-   * Strategy A: `POST /direct/session` with `_username`/`_password`. On success the server sets the
-   * session cookie; we then confirm it with the session endpoint.
+   * Strategy A: username/password sign-in. Tries the portal login form first (what a browser does:
+   * it works on every Sakai that has a local login page, including IBA), then falls back to
+   * `POST /direct/session`. Throws DirectLoginUnavailableError if neither exists (SSO-only servers).
    */
   async login(username: string, password: string): Promise<void> {
+    try {
+      await this.loginWithForm(username, password);
+      return;
+    } catch (e) {
+      if (!(e instanceof DirectLoginUnavailableError)) throw e;
+    }
+    await this.loginWithDirectSession(username, password);
+  }
+
+  /** GET the login page, then POST its form (fields, action and hidden values taken from the page). */
+  private async loginWithForm(username: string, password: string): Promise<void> {
+    const page = await this.request(paths.loginForm);
+    if (page.status !== 200 || !isHtmlResponse(page)) throw new DirectLoginUnavailableError();
+
+    const form = parseLoginForm(page.text, page.url);
+    const action = form ? new URL(form.action) : null;
+    // The form must post back to the same server; never send a password anywhere else.
+    if (!form || !action || action.origin !== new URL(this.baseUrl).origin) {
+      throw new DirectLoginUnavailableError();
+    }
+
+    const body = new URLSearchParams({
+      ...form.fields,
+      [form.userField]: username,
+      [form.passField]: password,
+    }).toString();
+    const res = await this.request(`${action.pathname}${action.search}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'text/html, */*' },
+      body,
+    });
+    if (res.status >= 500) throw new HttpError(res.status);
+
+    // Success sets an authenticated session; a wrong password just shows the form again.
+    if (!(await this.checkSession())) throw new InvalidCredentialsError();
+  }
+
+  /** `POST /direct/session` with `_username`/`_password` (disabled on some servers, e.g. IBA). */
+  private async loginWithDirectSession(username: string, password: string): Promise<void> {
     const body = new URLSearchParams({ _username: username, _password: password }).toString();
     const res = await this.request(paths.sessionLogin, {
       method: 'POST',

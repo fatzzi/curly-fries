@@ -11,23 +11,58 @@ import {
 import { html, json, makeClient, mockSakai } from '../test-utils/mockFetch';
 
 describe('SakaiClient login', () => {
-  it('logs in and then reads JSON with the session cookie', async () => {
-    const m = mockSakai();
-    const { client } = makeClient(m.fetch);
+  it('logs in with the portal form (IBA-style: /direct/session is disabled) and reads JSON', async () => {
+    const m = mockSakai({ directLogin: false });
+    const { client, jar } = makeClient(m.fetch);
     expect(await client.checkSession()).toBe(false);
     await client.login('demo', 'demo');
     expect(await client.checkSession()).toBe(true);
     expect(await client.getJson('/direct/site.json')).toMatchObject({
       site_collection: expect.any(Array),
     });
+    // The session cookie was replaced at login, and the load balancer's sticky cookie is kept.
+    expect((await jar.snapshot()).map((c) => c.name).sort()).toEqual([
+      'JSESSIONID',
+      'cookiesession1',
+    ]);
+    expect(m.calls.some((u) => u.endsWith('/portal/relogin'))).toBe(true);
+    expect(m.calls.some((u) => u.endsWith('/direct/session') && !u.includes('current'))).toBe(
+      false,
+    );
   });
 
-  it('rejects wrong credentials', async () => {
-    const { client } = makeClient(mockSakai().fetch);
+  it('sends the form exactly as a browser would (field names, submit button, same-origin action)', async () => {
+    const m = mockSakai();
+    const sent: { url: string; body: string }[] = [];
+    const spy = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') sent.push({ url: String(input), body: String(init.body) });
+      return m.fetch(input, init);
+    }) as typeof fetch;
+    await makeClient(spy).client.login('demo', 'demo');
+    expect(sent[0]).toEqual({
+      url: 'http://localhost:8787/portal/relogin',
+      body: 'submit=Log+in&eid=demo&pw=demo',
+    });
+  });
+
+  it('rejects wrong credentials on the form', async () => {
+    const { client } = makeClient(mockSakai({ directLogin: false }).fetch);
     await expect(client.login('demo', 'wrong')).rejects.toBeInstanceOf(InvalidCredentialsError);
   });
 
-  it('reports direct login as unavailable when the endpoint is missing or serves HTML', async () => {
+  it('falls back to POST /direct/session when there is no login form', async () => {
+    const m = mockSakai({ formLogin: false });
+    const { client } = makeClient(m.fetch);
+    await client.login('demo', 'demo');
+    expect(await client.checkSession()).toBe(true);
+    await expect(
+      makeClient(mockSakai({ formLogin: false }).fetch).client.login('demo', 'x'),
+    ).rejects.toBeInstanceOf(InvalidCredentialsError);
+  });
+
+  it('reports password login as unavailable when neither the form nor the endpoint exists', async () => {
+    const none = makeClient(mockSakai({ formLogin: false, directLogin: false }).fetch);
+    await expect(none.client.login('a', 'b')).rejects.toBeInstanceOf(DirectLoginUnavailableError);
     const missing = makeClient((async () => new Response('nope', { status: 404 })) as typeof fetch);
     await expect(missing.client.login('a', 'b')).rejects.toBeInstanceOf(
       DirectLoginUnavailableError,
@@ -36,12 +71,31 @@ describe('SakaiClient login', () => {
     await expect(page.client.login('a', 'b')).rejects.toBeInstanceOf(DirectLoginUnavailableError);
   });
 
-  it('does not retry login on server errors or network failures', async () => {
-    const fn = jest.fn(async () => new Response('x', { status: 503 }));
+  it('never posts the password to a form that points at another server', async () => {
+    const evilPage = `<form method="post" action="https://evil.example/steal"><input name="eid" type="text"><input name="pw" type="password"></form>`;
+    const posted: string[] = [];
+    const fn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') posted.push(String(input));
+      return String(input).includes('/portal/xlogin')
+        ? html(evilPage)
+        : new Response('nope', { status: 404 });
+    }) as typeof fetch;
+    await expect(makeClient(fn).client.login('demo', 'secret')).rejects.toBeInstanceOf(
+      DirectLoginUnavailableError,
+    );
+    expect(posted.every((u) => !u.includes('evil.example'))).toBe(true);
+  });
+
+  it('does not retry the login POST on server errors, and surfaces network failures', async () => {
+    const fn = jest.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('x', { status: 503 }),
+    );
     await expect(
       makeClient(fn as unknown as typeof fetch).client.login('a', 'b'),
     ).rejects.toBeInstanceOf(HttpError);
-    expect(fn).toHaveBeenCalledTimes(1);
+    // GETs of the login page are retried, but the password POST is attempted only once.
+    const posts = fn.mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'POST');
+    expect(posts).toHaveLength(1);
 
     const boom = jest.fn(async () => {
       throw new TypeError('Network request failed');
@@ -49,7 +103,6 @@ describe('SakaiClient login', () => {
     await expect(
       makeClient(boom as unknown as typeof fetch).client.login('a', 'b'),
     ).rejects.toBeInstanceOf(NetworkError);
-    expect(boom).toHaveBeenCalledTimes(1);
   });
 });
 

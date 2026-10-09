@@ -6,16 +6,19 @@ import { log } from '@/lib/logger';
  * zod schemas for raw Sakai Entity Broker (`/direct/...json`) responses.
  *
  * Sakai instances differ by version and configuration, so every field except the bare minimum is
- * optional and unknown keys are ignored. These shapes follow Sakai 11 from memory and MUST be
- * verified against the real instance in Phase 3 (see the debug screen and `/direct/describe`).
+ * optional and unknown keys are ignored. Field NAMES follow the entity descriptions published by IBA
+ * (docs/iba-sakai-describe.md); the exact JSON VALUE formats (especially dates) are still unverified
+ * until the real responses are seen through the Developer screen.
  */
 
 const id = z.union([z.string(), z.number()]).transform(String);
 const text = z.string().nullish();
-/** Sakai timestamps: epoch millis, `{ time }`, `yyyyMMddHHmmssSSS` strings, ISO. Normalised in mappers. */
-const time = z
-  .union([z.number(), z.string(), z.object({ time: z.union([z.number(), z.string()]).nullish() })])
-  .nullish();
+/**
+ * Sakai timestamps: epoch millis, decimal epoch seconds (java.time.Instant), `{ time }`,
+ * `{ epochSecond, nano }`, `yyyyMMddHHmmssSSS` strings, ISO. Normalised by `toIso` in the mappers.
+ * The object form keeps unknown keys so `epochSecond`/`nano` survive parsing.
+ */
+const time = z.union([z.number(), z.string(), z.looseObject({})]).nullish();
 const num = z.union([z.number(), z.string()]).nullish();
 
 export const sessionSchema = z.object({
@@ -76,9 +79,15 @@ export const assignmentSchema = z.object({
   openDate: time,
   closeTime: time,
   closeDate: time,
+  /** IBA's entity also exposes pre-formatted strings next to the Instant fields. */
+  dueTimeString: text,
+  openTimeString: text,
+  closeTimeString: text,
   submitted: z.boolean().nullish(),
   draft: z.boolean().nullish(),
   userSubmission: z.boolean().nullish(),
+  /** The signed-in student's submissions; element shape unverified (see mapper). */
+  submissions: z.array(z.unknown()).nullish(),
 });
 
 export const calendarEventSchema = z.object({
@@ -88,6 +97,9 @@ export const calendarEventSchema = z.object({
   description: text,
   type: text,
   siteId: text,
+  siteName: text,
+  /** Set on events that Sakai generated from an assignment due date (duplicates of the assignment). */
+  assignmentId: text,
   firstTime: time,
   startTime: time,
 });

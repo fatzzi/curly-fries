@@ -13,6 +13,7 @@ export type Capability =
   | 'assignmentsMy'
   | 'assignmentsSite'
   | 'calendarSite'
+  | 'calendarMy'
   | 'announcements'
   | 'lessons'
   | 'describe';
@@ -150,6 +151,7 @@ export async function runProbe(
   ];
 
   await probe('assignmentsMy', 'Assignments (mine)', paths.assignmentsMy);
+  await probe('calendarMy', 'Calendar (mine)', paths.calendarMy);
   for (const [id, label, path] of perSite) {
     if (siteId) await probe(id, label, path(siteId));
     else results.push(skipped(id, label, 'No course site to test with'));

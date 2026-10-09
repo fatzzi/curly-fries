@@ -16,7 +16,11 @@ describe('SakaiClient through the proxy', () => {
     const p = proxiedSakai();
     const { client, jar } = makeProxiedClient(p.fetch);
     await client.login('demo', 'demo');
-    expect(await jar.snapshot()).toEqual([expect.objectContaining({ name: 'JSESSIONID' })]);
+    // Both IBA-style cookies are kept: the session and the load balancer's sticky cookie.
+    expect((await jar.snapshot()).map((c) => c.name).sort()).toEqual([
+      'JSESSIONID',
+      'cookiesession1',
+    ]);
     expect(await client.getJson('/direct/site.json')).toMatchObject({
       site_collection: expect.any(Array),
     });
@@ -120,7 +124,7 @@ describe('auth service on the web wiring (proxy + proxy jar)', () => {
       status: 'signedIn',
       user: { displayName: 'Demo Student' },
     });
-    expect((await loadSession(secrets))?.cookies[0]?.name).toBe('JSESSIONID');
+    expect((await loadSession(secrets))?.cookies.map((c) => c.name)).toContain('JSESSIONID');
 
     // "Reload the page": a new service restores the session from the secret store.
     const second = service(p);
