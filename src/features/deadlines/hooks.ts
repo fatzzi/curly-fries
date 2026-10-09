@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
 import {
@@ -36,6 +36,7 @@ export function useDashboard(now: Date) {
   // Re-run when the minute changes so items move between groups.
   const minute = Math.floor(now.getTime() / 60_000);
   return useQuery({
+    placeholderData: keepPreviousData,
     queryKey: [...key, 'dashboard', minute],
     queryFn: () => {
       const db = getDb();
@@ -52,6 +53,7 @@ export function useDashboard(now: Date) {
 export function useCalendarDeadlines(fromIso: string, toIso: string) {
   const key = useDataKey();
   return useQuery({
+    placeholderData: keepPreviousData,
     queryKey: [...key, 'calendar', fromIso, toIso],
     queryFn: () => listCalendarDeadlines(getDb(), fromIso, toIso),
   });
@@ -60,6 +62,7 @@ export function useCalendarDeadlines(fromIso: string, toIso: string) {
 export function useDeadline(id: string) {
   const key = useDataKey();
   return useQuery({
+    placeholderData: keepPreviousData,
     queryKey: [...key, 'deadline', id],
     queryFn: () => getDeadlineWithCourse(getDb(), id),
   });

@@ -1,7 +1,7 @@
 import { format } from 'date-fns';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Linking, Text, View } from 'react-native';
+import { Linking, Platform, Text, View } from 'react-native';
 
 import { Body, Button, Card, ErrorText, Screen, Title } from '@/components/ui';
 import type { DeadlineStatus } from '@/domain';
@@ -100,7 +100,10 @@ export default function DeadlineScreen() {
         title={d.isCompletedLocally ? 'Mark as not done' : 'Mark as done'}
         onPress={() => setDone.mutate({ id: d.id, done: !d.isCompletedLocally })}
       />
-      <Button title="Add to Calendar" variant="secondary" onPress={addToCalendar} />
+      {/* Calendar export doesn't work from an iPhone home-screen web app yet; native apps only. */}
+      {Platform.OS !== 'web' ? (
+        <Button title="Add to Calendar" variant="secondary" onPress={addToCalendar} />
+      ) : null}
       {d.remoteUrl ? (
         <Button
           title="Open course in Sakai"

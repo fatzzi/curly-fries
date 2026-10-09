@@ -7,6 +7,9 @@ import { getAuthService, useAuth } from '@/auth';
 import { Body, Button, Card, Screen, Title } from '@/components/ui';
 import { getBooleanSetting, lastSuccessfulSyncAt, setSetting } from '@/db';
 import { getDb } from '@/db/client';
+import { getDownloadManager } from '@/features/files';
+import { formatBytes } from '@/features/files/browse';
+import { useDownloadStats } from '@/features/files/hooks';
 import { SyncStatus } from '@/features/sync/SyncStatus';
 import { confirmAction } from '@/lib/confirm';
 import { getSyncEngine, useSync } from '@/sync';
@@ -70,6 +73,40 @@ function SyncCard() {
   );
 }
 
+function StorageCard() {
+  const { data: stats } = useDownloadStats();
+  const [busy, setBusy] = useState(false);
+  return (
+    <Card>
+      <Text className="text-lg font-semibold text-ink dark:text-ink-dark">Storage</Text>
+      <Body>
+        {stats && stats.count > 0
+          ? `${stats.count} downloaded file${stats.count > 1 ? 's' : ''} · ${formatBytes(stats.bytes)}`
+          : 'No files downloaded yet. Files you open are kept on this device for offline use.'}
+      </Body>
+      {stats && stats.count > 0 ? (
+        <Button
+          title="Remove all downloads"
+          variant="secondary"
+          loading={busy}
+          onPress={async () => {
+            const ok = await confirmAction({
+              title: 'Remove all downloaded files?',
+              message: 'Course lists and deadlines stay. You can download files again any time.',
+              confirmText: 'Remove',
+              destructive: true,
+            });
+            if (!ok) return;
+            setBusy(true);
+            await getDownloadManager().removeAll();
+            setBusy(false);
+          }}
+        />
+      ) : null}
+    </Card>
+  );
+}
+
 export default function SettingsScreen() {
   const router = useRouter();
   const { status, baseUrl, user, canSilentRelogin } = useAuth((s) => s);
@@ -83,7 +120,10 @@ export default function SettingsScreen() {
         confirmText: 'Exit demo',
         destructive: true,
       });
-      if (exit) await auth.signOut({ clearData: true });
+      if (exit) {
+        await getDownloadManager().removeAll();
+        await auth.signOut({ clearData: true });
+      }
       return;
     }
     const go = await confirmAction({
@@ -99,6 +139,7 @@ export default function SettingsScreen() {
       cancelText: 'Keep data',
       destructive: true,
     });
+    if (wipe) await getDownloadManager().removeAll();
     await auth.signOut({ clearData: wipe });
   }
 
@@ -125,6 +166,7 @@ export default function SettingsScreen() {
       </Card>
 
       <SyncCard />
+      <StorageCard />
 
       <Card>
         <Text className="text-lg font-semibold text-ink dark:text-ink-dark">Developer</Text>

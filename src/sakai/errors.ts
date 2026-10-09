@@ -57,6 +57,13 @@ export class TimeoutError extends NetworkError {
   }
 }
 
+/** The user cancelled a download. */
+export class CancelledError extends SakaiError {
+  constructor() {
+    super('Cancelled.', 'cancelled');
+  }
+}
+
 export class HttpError extends SakaiError {
   constructor(readonly status: number) {
     super(`The server returned an error (HTTP ${status}).`, 'http');

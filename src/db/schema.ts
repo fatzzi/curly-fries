@@ -31,6 +31,8 @@ export const files = sqliteTable(
     source: text('source').$type<FileSource>().notNull().default('resources'),
     localPath: text('local_path'),
     downloadedAt: text('downloaded_at'),
+    /** Bytes stored on the device for this file (for Settings → Storage). */
+    localSize: integer('local_size'),
     isNew: integer('is_new', { mode: 'boolean' }).notNull().default(false),
   },
   (t) => [index('files_course_idx').on(t.courseId), index('files_parent_idx').on(t.parentId)],

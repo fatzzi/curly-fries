@@ -9,6 +9,7 @@ import {
   assignmentSchema,
   calendarEventSchema,
   contentItemSchema,
+  extractCollection,
   lessonItemSchema,
   parseItems,
   siteSchema,
@@ -137,7 +138,18 @@ function resourceIdOf(item: RawContentItem, baseUrl: string): string | null {
 
 /** Sakai Resources (`/direct/content/site/{siteId}.json`) -> flat folder/file list with parent links. */
 export function mapContent(raw: unknown, siteId: string, ctx: MapContext): FileNode[] {
-  const items = parseItems(contentItemSchema, raw, 'content', 'content_collection');
+  // Flatten nested `resourceChildren` (newer Sakai) into one list; flat listings pass through.
+  const flat: unknown[] = [];
+  const walk = (list: unknown[] | null | undefined, depth: number) => {
+    if (!list || depth > 20) return;
+    for (const it of list) {
+      flat.push(it);
+      const kids = (it as { resourceChildren?: unknown } | null)?.resourceChildren;
+      if (Array.isArray(kids)) walk(kids, depth + 1);
+    }
+  };
+  walk(extractCollection(raw, 'content_collection'), 0);
+  const items = parseItems(contentItemSchema, flat, 'content');
   const siteRoot = `/group/${siteId}/`;
   const nodes = new Map<string, FileNode>();
 
@@ -148,6 +160,7 @@ export function mapContent(raw: unknown, siteId: string, ctx: MapContext): FileN
 
     const isFolder =
       item.type?.toLowerCase() === 'collection' ||
+      /\.folder$|^folder$/i.test(item.type ?? '') ||
       item.mimeType?.toLowerCase().includes('collection') === true ||
       rid.endsWith('/');
     const mimeType = isFolder

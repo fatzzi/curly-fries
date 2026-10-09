@@ -58,6 +58,9 @@ function AuthGate() {
         <Stack.Screen name="relogin" options={{ presentation: 'modal' }} />
         <Stack.Screen name="debug" options={{ headerShown: true, title: 'Developer' }} />
         <Stack.Screen name="deadline/[id]" options={{ headerShown: true, title: 'Deadline' }} />
+        <Stack.Screen name="course/[id]" options={{ headerShown: true, title: 'Course' }} />
+        <Stack.Screen name="file/[id]" options={{ headerShown: true, title: 'File' }} />
+        <Stack.Screen name="search" options={{ headerShown: true, title: 'Search' }} />
         <Stack.Screen
           name="deadline/new"
           options={{ headerShown: true, title: 'New deadline', presentation: 'modal' }}

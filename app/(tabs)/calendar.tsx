@@ -172,21 +172,23 @@ export default function CalendarScreen() {
         );
       })}
 
-      <Card>
-        <Text className="text-lg font-semibold text-ink dark:text-ink-dark">Reminders</Text>
-        <Body>
-          {Platform.OS === 'web'
-            ? 'Add your upcoming deadlines to the iPhone Calendar, with alerts 24 hours and 2 hours before. Export again after new deadlines appear.'
-            : 'Add your upcoming deadlines to your calendar app, with alerts 24 hours and 2 hours before.'}
-        </Body>
-        <Button
-          title={`Add ${upcoming.length} upcoming to Calendar`}
-          variant="secondary"
-          disabled={upcoming.length === 0}
-          onPress={async () => setMessage(await exportToCalendar(upcoming))}
-        />
-        {message ? <ErrorText>{message}</ErrorText> : null}
-      </Card>
+      {/* Calendar export doesn't work from an iPhone home-screen web app yet; native apps only. */}
+      {Platform.OS !== 'web' ? (
+        <Card>
+          <Text className="text-lg font-semibold text-ink dark:text-ink-dark">Reminders</Text>
+          <Body>
+            Add your upcoming deadlines to your calendar app, with alerts 24 hours and 2 hours
+            before.
+          </Body>
+          <Button
+            title={`Add ${upcoming.length} upcoming to Calendar`}
+            variant="secondary"
+            disabled={upcoming.length === 0}
+            onPress={async () => setMessage(await exportToCalendar(upcoming))}
+          />
+          {message ? <ErrorText>{message}</ErrorText> : null}
+        </Card>
+      ) : null}
     </Screen>
   );
 }

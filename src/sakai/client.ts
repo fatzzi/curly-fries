@@ -3,6 +3,7 @@ import { log } from '@/lib/logger';
 import type { CookieJar } from './cookies';
 import {
   AuthExpiredError,
+  CancelledError,
   DirectLoginUnavailableError,
   HttpError,
   InvalidCredentialsError,
@@ -230,6 +231,67 @@ export class SakaiClient {
       if (out.expired) throw new AuthExpiredError();
     }
     return out.json;
+  }
+
+  /**
+   * Downloads a file (e.g. `/access/content/...`) with the session, through the proxy on the web.
+   * A login page instead of the file means the session expired: re-login once, then retry. Large files
+   * get a long timeout; `signal` cancels (throws CancelledError).
+   */
+  async download(
+    url: string,
+    opts: { signal?: AbortSignal; timeoutMs?: number } = {},
+  ): Promise<{ data: ArrayBuffer; contentType: string }> {
+    const once = async (): Promise<{ data: ArrayBuffer; contentType: string } | 'expired'> => {
+      await this.acquire();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 180_000);
+      const onAbort = () => controller.abort();
+      opts.signal?.addEventListener('abort', onAbort);
+      try {
+        // Cancelled while waiting for a free request slot.
+        if (opts.signal?.aborted) throw new CancelledError();
+        const headers = new Headers({ Accept: '*/*' });
+        await this.jar.attach(headers);
+        const abs = this.absoluteUrl(url);
+        let target = abs;
+        if (this.fetchBase) {
+          const u = new URL(abs);
+          target = `${this.fetchBase}${u.pathname}${u.search}`;
+          headers.set('X-Sakai-Origin', this.baseUrl);
+        }
+        if (controller.signal.aborted) throw new CancelledError();
+        const res = await this.doFetch(target, { headers, signal: controller.signal });
+        this.jar.capture(res);
+        const contentType = res.headers.get('content-type') ?? '';
+        // Sakai answers an expired session with its login page (HTML), unless an HTML file was asked for.
+        const htmlExpected = /\.html?(\?|$)/i.test(new URL(abs).pathname);
+        if (
+          res.status === 401 ||
+          res.status === 403 ||
+          (contentType.includes('text/html') && !htmlExpected)
+        ) {
+          await res.body?.cancel();
+          return 'expired';
+        }
+        if (!res.ok) throw new HttpError(res.status);
+        return { data: await res.arrayBuffer(), contentType };
+      } catch (e) {
+        if (opts.signal?.aborted) throw new CancelledError();
+        if (controller.signal.aborted) throw new TimeoutError();
+        if (e instanceof SakaiError) throw e;
+        throw new NetworkError();
+      } finally {
+        clearTimeout(timer);
+        opts.signal?.removeEventListener('abort', onAbort);
+        this.release();
+      }
+    };
+
+    let out = await once();
+    if (out === 'expired' && (await this.tryReauth())) out = await once();
+    if (out === 'expired') throw new AuthExpiredError();
+    return out;
   }
 
   private tryReauth(): Promise<boolean> {

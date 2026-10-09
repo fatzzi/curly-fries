@@ -3,6 +3,7 @@ import { useStore } from 'zustand';
 import { getAuthService } from '@/auth';
 import { getDb } from '@/db/client';
 import { seedDemoData } from '@/demo/seed';
+import { getDownloadManager } from '@/features/files';
 import { capabilitiesFrom } from '@/sakai/probe';
 import { SakaiProvider } from '@/sakai/provider';
 
@@ -21,6 +22,11 @@ export function getSyncEngine(): SyncEngine {
     db: getDb(),
     isDemo: () => getAuthService().getState().status === 'demo',
     reseedDemo: () => seedDemoData(getDb()),
+    // Files removed on Sakai: delete their downloaded copies too.
+    onChanges: ({ removedFiles }) =>
+      getDownloadManager().removeLocal(
+        removedFiles.map((f) => f.localPath).filter((p): p is string => !!p),
+      ),
     getProvider: () => {
       const auth = getAuthService();
       const client = auth.getClient();

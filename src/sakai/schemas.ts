@@ -64,6 +64,8 @@ export const contentItemSchema = z.object({
   size: num,
   modifiedDate: time,
   numChildren: num,
+  /** Some Sakai versions nest a folder's contents here instead of listing everything flat. */
+  resourceChildren: z.array(z.unknown()).nullish(),
 });
 
 export const assignmentSchema = z.object({

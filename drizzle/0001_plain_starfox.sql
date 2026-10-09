@@ -1,0 +1,1 @@
+ALTER TABLE `files` ADD `local_size` integer;

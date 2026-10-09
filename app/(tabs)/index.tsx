@@ -64,6 +64,14 @@ export default function HomeScreen() {
           </View>
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel="Search everything"
+            onPress={() => router.push('/search')}
+            className="h-12 w-12 items-center justify-center rounded-full bg-surface active:opacity-80 dark:bg-surface-dark"
+          >
+            <Ionicons name="search" size={22} color={colors.ink} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
             accessibilityLabel="Add your own deadline"
             onPress={() => router.push('/deadline/new')}
             className="h-12 w-12 items-center justify-center rounded-full bg-fry-400 active:opacity-80"
@@ -114,9 +122,12 @@ export default function HomeScreen() {
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <View className="flex-row gap-2">
                 {data.newFiles.map((f) => (
-                  <View
+                  <Pressable
                     key={f.id}
-                    className="w-44 gap-1 rounded-card bg-surface p-3 dark:bg-surface-dark"
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open ${f.name}`}
+                    onPress={() => router.push(`/file/${encodeURIComponent(f.id)}`)}
+                    className="w-44 gap-1 rounded-card bg-surface p-3 active:opacity-80 dark:bg-surface-dark"
                   >
                     <Ionicons name="document-outline" size={20} color={colors.inkMuted} />
                     <Text
@@ -125,7 +136,7 @@ export default function HomeScreen() {
                     >
                       {f.name}
                     </Text>
-                  </View>
+                  </Pressable>
                 ))}
               </View>
             </ScrollView>

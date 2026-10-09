@@ -214,6 +214,23 @@ export function getDeadlineWithCourse(db: Db, id: string): DeadlineWithCourse | 
   );
 }
 
+/** Upcoming, not-done deadline counts per course (for the course list). */
+export function countUpcomingByCourse(db: Db, now: Date): Map<string, number> {
+  const rows = db
+    .select({ courseId: deadlines.courseId, n: sql<number>`count(*)` })
+    .from(deadlines)
+    .where(
+      and(
+        gte(deadlines.dueAt, now.toISOString()),
+        eq(deadlines.isCompletedLocally, false),
+        sql`${deadlines.status} != 'submitted'`,
+      ),
+    )
+    .groupBy(deadlines.courseId)
+    .all();
+  return new Map(rows.filter((r) => r.courseId).map((r) => [r.courseId!, Number(r.n)]));
+}
+
 export function listCourseDeadlines(db: Db, courseId: string) {
   return db
     .select()

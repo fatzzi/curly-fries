@@ -119,27 +119,47 @@ test('dashboard: groups, mark done with undo, and your own deadline', async ({ p
   expect(errors).toEqual([]);
 });
 
-test('calendar tab shows the month and can export to the calendar', async ({ page, request }) => {
+test('calendar tab shows the month; calendar export is hidden on the web for now', async ({
+  page,
+}) => {
   const errors = trackErrors(page);
   await page.goto('/');
   await button(page, 'Try demo mode').click();
   await tab(page, 'Calendar').click();
   await expect(page.getByRole('button', { name: 'Next month' })).toBeVisible();
-  const exportButton = page.getByRole('button', { name: /^Add \d+ upcoming to Calendar$/ });
-  await expect(exportButton).toBeEnabled();
+  await expect(page.getByRole('button', { name: /upcoming to Calendar$/ })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
 
-  // The button opens a link that carries the calendar; the Worker answers it as text/calendar
-  // (what iPhone Safari needs to offer "Add to Calendar").
-  const opened = page.context().waitForEvent('request', (r) => r.url().includes('/ics?'));
-  await exportButton.click();
-  const href = (await opened).url();
-  expect(href).toMatch(/\/ics\?d=[\w-]+$/);
-  const res = await request.get(href);
-  expect(res.status()).toBe(200);
-  expect(res.headers()['content-type']).toBe('text/calendar; charset=utf-8');
-  const ics = await res.text();
-  expect(ics).toContain('BEGIN:VEVENT');
-  expect(ics).toContain('TRIGGER:-PT1440M');
+test('courses: browse folders and read a PDF in the viewer (demo)', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  await button(page, 'Try demo mode').click();
+  await tab(page, 'Courses').click();
+  await page.getByRole('button', { name: /Data Structures/ }).click();
+  await page.getByRole('button', { name: 'Folder Lectures' }).click();
+  await page.getByRole('button', { name: 'Folder Week 1' }).click();
+  await page.getByRole('button', { name: /^File Intro slides\.pdf/ }).click();
+  await expect(page.getByText('Page 1 of 2')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByLabel('PDF pages').locator('canvas').first()).toBeVisible();
+
+  // Back in the course, the file now shows as downloaded.
+  await page.goBack();
+  await expect(
+    page.getByRole('button', { name: /^File Intro slides\.pdf.*downloaded/ }),
+  ).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('downloads a course file through the proxy when signed in', async ({ page }) => {
+  const errors = trackErrors(page);
+  await signInToMock(page);
+  await tab(page, 'Home').click();
+  await expect(page.getByText(/^Synced /)).toBeVisible({ timeout: 15_000 });
+  await tab(page, 'Courses').click();
+  await page.getByRole('button', { name: /Data Structures/ }).click();
+  await page.getByRole('button', { name: /^File Course outline\.pdf/ }).click();
+  await expect(page.getByText(/^Page 1 of \d+$/)).toBeVisible({ timeout: 15_000 });
   expect(errors).toEqual([]);
 });
 

@@ -113,6 +113,17 @@ export function listNewFiles(db: Db, limit = 20) {
     .all();
 }
 
+/** New-file counts per course (for the course list). */
+export function countNewFilesByCourse(db: Db): Map<string, number> {
+  const rows = db
+    .select({ courseId: files.courseId, n: sql<number>`count(*)` })
+    .from(files)
+    .where(and(eq(files.isNew, true), sql`${files.kind} != 'folder'`))
+    .groupBy(files.courseId)
+    .all();
+  return new Map(rows.map((r) => [r.courseId, Number(r.n)]));
+}
+
 export function countNewFiles(db: Db, courseId: string): number {
   return db
     .select({ id: files.id })
@@ -137,12 +148,41 @@ export function markFileSeen(db: Db, id: string) {
   db.update(files).set({ isNew: false }).where(eq(files.id, id)).run();
 }
 
-export function setFileDownloaded(db: Db, id: string, localPath: string, at: string) {
-  db.update(files).set({ localPath, downloadedAt: at }).where(eq(files.id, id)).run();
+export function setFileDownloaded(
+  db: Db,
+  id: string,
+  localPath: string,
+  at: string,
+  localSize: number | null = null,
+) {
+  db.update(files).set({ localPath, downloadedAt: at, localSize }).where(eq(files.id, id)).run();
 }
 
 export function clearFileDownload(db: Db, id: string) {
-  db.update(files).set({ localPath: null, downloadedAt: null }).where(eq(files.id, id)).run();
+  db.update(files)
+    .set({ localPath: null, downloadedAt: null, localSize: null })
+    .where(eq(files.id, id))
+    .run();
+}
+
+export function clearAllDownloads(db: Db) {
+  db.update(files)
+    .set({ localPath: null, downloadedAt: null, localSize: null })
+    .where(sql`${files.localPath} IS NOT NULL`)
+    .run();
+}
+
+/** How many files are stored on the device and how many bytes they take. */
+export function downloadStats(db: Db): { count: number; bytes: number } {
+  const row = db
+    .select({
+      count: sql<number>`count(*)`,
+      bytes: sql<number>`coalesce(sum(coalesce(${files.localSize}, ${files.size}, 0)), 0)`,
+    })
+    .from(files)
+    .where(sql`${files.localPath} IS NOT NULL`)
+    .get();
+  return { count: Number(row?.count ?? 0), bytes: Number(row?.bytes ?? 0) };
 }
 
 export function listDownloadedFiles(db: Db) {

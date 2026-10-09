@@ -50,3 +50,4 @@ public/sql-wasm-browser.wasm
 dist-e2e/
 test-results/
 playwright-report/
+public/pdfjs/
