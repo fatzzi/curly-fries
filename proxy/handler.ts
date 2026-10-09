@@ -116,6 +116,7 @@ export async function handleProxy(
     if (eq > 0) cookies.set(pair.slice(0, eq), pair.slice(eq + 1));
   }
   const setCookies: string[] = [];
+  const trace: string[] = [];
 
   let method = request.method;
   let body: ArrayBuffer | undefined =
@@ -140,7 +141,12 @@ export async function handleProxy(
       return json(502, { error: 'upstream_unreachable' });
     }
 
-    for (const line of collectCookies(upstream)) {
+    const hopCookies = collectCookies(upstream);
+    // Secret-free trace for diagnosing sign-in problems: method, path, status, cookie NAMES only.
+    trace.push(
+      `${method} ${new URL(url).pathname} ${upstream.status} sent[${[...cookies.keys()].join(',')}] set[${hopCookies.map((l) => l.slice(0, l.indexOf('=')) + (l.endsWith('=') ? '(del)' : '')).join(',')}]`,
+    );
+    for (const line of hopCookies) {
       setCookies.push(line);
       const eq = line.indexOf('=');
       const name = line.slice(0, eq);
@@ -191,6 +197,7 @@ export async function handleProxy(
     'x-content-type-options': 'nosniff',
     'x-sakai-final-url': finalUrl,
     'x-sakai-set-cookie': JSON.stringify(setCookies),
+    'x-sakai-trace': trace.join(' > '),
   });
   // No content-length: the runtime may have decompressed the body, so a stale length would corrupt it.
   for (const name of ['content-type', 'content-disposition', 'last-modified']) {

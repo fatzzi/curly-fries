@@ -23,6 +23,8 @@ export interface RawResponse {
   /** Final URL after redirects (when the runtime reports it). */
   url: string;
   retryAfterMs: number | null;
+  /** Proxy-only: secret-free hop trace (paths, statuses, cookie names). */
+  trace?: string;
 }
 
 export interface ClientOptions {
@@ -161,6 +163,7 @@ export class SakaiClient {
         url: res.headers.get('x-sakai-final-url') || (this.fetchBase ? url : res.url || url),
         // Honour Retry-After (seconds), capped so a bad value can't stall a sync.
         retryAfterMs: retryAfter > 0 ? Math.min(retryAfter, 30) * 1000 : null,
+        trace: res.headers.get('x-sakai-trace') ?? undefined,
       };
     } catch (e) {
       if (controller.signal.aborted) throw new TimeoutError();
@@ -248,17 +251,18 @@ export class SakaiClient {
   }
 
   /** Like checkSession, plus a short secret-free reason (used to explain failed sign-ins). */
-  private async sessionState(): Promise<{ ok: boolean; why: string }> {
+  private async sessionState(): Promise<{ ok: boolean; why: string; trace?: string }> {
     const res = await this.request(paths.sessionCurrent);
+    const trace = res.trace;
     if (res.status === 401 || res.status === 403)
-      return { ok: false, why: `session HTTP ${res.status}` };
-    if (isHtmlResponse(res)) return { ok: false, why: 'session returned a web page' };
+      return { ok: false, why: `session HTTP ${res.status}`, trace };
+    if (isHtmlResponse(res)) return { ok: false, why: 'session returned a web page', trace };
     if (res.status < 200 || res.status >= 300) throw new HttpError(res.status);
     try {
       const ok = sessionHasUser(JSON.parse(res.text));
-      return { ok, why: ok ? 'signed in' : 'session has no user' };
+      return { ok, why: ok ? 'signed in' : 'session has no user', trace };
     } catch {
-      return { ok: false, why: 'session was not JSON' };
+      return { ok: false, why: 'session was not JSON', trace };
     }
   }
 
@@ -311,9 +315,9 @@ export class SakaiClient {
     } catch {
       /* keep '?' */
     }
-    const rejected = /invalid login|alert-danger|alertMessage/i.test(res.text);
+    const rejected = /invalid (login|user|credentials)|incorrect (user|password)/i.test(res.text);
     throw new InvalidCredentialsError(
-      `sign-in POST HTTP ${res.status}, landed on ${landed}, ${rejected ? 'server showed a login error' : 'no login error shown'}, ${state.why}`,
+      `POST ${res.status}, landed on ${landed}, ${rejected ? 'login error text on page' : 'no login error text'}, ${state.why}. POST trace: ${res.trace ?? 'n/a'}. Session trace: ${state.trace ?? 'n/a'}`,
     );
   }
 
