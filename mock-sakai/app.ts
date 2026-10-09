@@ -165,14 +165,14 @@ export function createMockApp(options: MockOptions = {}) {
 
     if (path === 'user/current') return c.json(f.user);
     if (path === 'site') {
-      // Paging like Sakai: _start is 1-based, _limit may be capped by the server (here: 50).
+      // Paging like Sakai: _start is 0-based, _limit is capped by the server (here: 50).
       const all = (f.sites.site_collection ?? []) as unknown[];
       const limit = Math.min(
         Number(url.searchParams.get('_limit') ?? all.length) || all.length,
         50,
       );
-      const start = Math.max(Number(url.searchParams.get('_start') ?? 1) || 1, 1);
-      return c.json({ site_collection: all.slice(start - 1, start - 1 + limit) });
+      const start = Math.max(Number(url.searchParams.get('_start') ?? 0) || 0, 0);
+      return c.json({ site_collection: all.slice(start, start + limit) });
     }
     if (path === 'assignment/my') return c.json(f.assignmentsMy);
     if (path === 'announcement/user') return c.json(f.announcements);

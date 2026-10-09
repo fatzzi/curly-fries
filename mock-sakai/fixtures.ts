@@ -185,20 +185,42 @@ export function buildFixtures(now: Date = new Date(), baseUrl: string = MOCK_BAS
     assignment('a-cs-3', 'cs201-f26', 'Assignment 3: Graphs', t + 9 * DAY, 'OPEN'),
     assignment('a-acf-1', 'acf301-f26', 'Case Study: WACC', t + 2 * HOUR + 30 * 60_000, 'OPEN'),
     // Time as java.time.Instant serialised field by field (seen in newer Sakai).
+    // IBA quirk: an untouched assignment still lists a submission with `submitted: true`.
     assignment(
       'a-acf-2',
       'acf301-f26',
       'Problem Set 4',
       { epochSecond: Math.floor((t + 4 * DAY) / 1000), nano: 0 },
       'OPEN',
+      {
+        submissions: [
+          {
+            submitted: true,
+            userSubmission: false,
+            draft: false,
+            status: 'Not Started',
+            dateSubmitted: '',
+            dateSubmittedEpochSeconds: 0,
+          },
+        ],
+      },
     ),
     assignment('a-mgt-1', 'mgt210-f26', 'Reflection Paper', t - 1 * DAY, 'OPEN'), // overdue
     assignment('a-mgt-2', 'mgt210-f26', 'Group Presentation', sakaiTime(t + 16 * DAY), 'OPEN'), // string time
     assignment('a-mgt-3', 'mgt210-f26', 'Ungraded participation', null, 'OPEN'), // no due date
     assignment('a-mgt-4', 'mgt210-f26', 'Draft assignment', t + 30 * DAY, 'DRAFT', { draft: true }),
-    // Submission recorded only in the nested list (no top-level flag).
+    // Submission recorded only in the nested list (IBA shape: no top-level flag).
     assignment('a-eco-1', 'eco101-s26', 'Final essay', t - 200 * DAY, 'CLOSED', {
-      submissions: [{ submitted: true, dateSubmitted: t - 201 * DAY }],
+      submissions: [
+        {
+          submitted: true,
+          userSubmission: true,
+          draft: false,
+          status: 'Submitted',
+          dateSubmitted: 'Mar 1, 2026, 9:00 PM',
+          dateSubmittedEpochSeconds: Math.floor((t - 201 * DAY) / 1000),
+        },
+      ],
     }),
   ];
 

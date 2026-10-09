@@ -5,12 +5,15 @@ import { paths } from './paths';
 export { paths };
 
 export const fetchCurrentUser = (c: SakaiClient) => c.getJson(paths.userCurrent);
-/** Sakai pages `site.json` (`_start` is 1-based; the server may cap `_limit`). */
+/**
+ * Sakai pages `site.json`: `_start` is 0-based (per IBA's /direct/describe) and the server may cap
+ * `_limit` (IBA returns 10 sites without paging parameters).
+ */
 export const fetchSites = (c: SakaiClient, start?: number, limit?: number) =>
   c.getJson(
     start === undefined && limit === undefined
       ? paths.sites
-      : `${paths.sites}?_start=${start ?? 1}&_limit=${limit ?? 100}`,
+      : `${paths.sites}?_start=${start ?? 0}&_limit=${limit ?? 100}`,
   );
 export const fetchCalendarMy = (c: SakaiClient, firstDate?: string, lastDate?: string) => {
   const q = [firstDate && `firstDate=${firstDate}`, lastDate && `lastDate=${lastDate}`].filter(

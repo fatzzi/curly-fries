@@ -2,7 +2,7 @@
 import { buildFixtures } from '../mock-sakai/fixtures';
 import { toIso } from '@/lib/dates';
 import { parseLoginForm } from '@/sakai/loginForm';
-import { mapAssignments, mapCalendarEvents } from '@/sakai/mappers';
+import { mapAnnouncements, mapAssignments, mapCalendarEvents, mapSites } from '@/sakai/mappers';
 import { SakaiProvider } from '@/sakai/provider';
 import { runProbe } from '@/sakai/probe';
 import { BASE, makeClient, mockSakai, NOW } from '../test-utils/mockFetch';
@@ -114,6 +114,183 @@ describe('assignments and calendar on a newer Sakai', () => {
   });
 });
 
+/** Shapes copied from real IBA responses (Oct 2026), with ids and names replaced. */
+describe('real IBA response shapes', () => {
+  const ctx = { baseUrl: 'https://lms.iba.edu.pk' };
+
+  it('treats "project" sites with a term in the title as courses', () => {
+    const raw = {
+      entityPrefix: 'site',
+      site_collection: [
+        {
+          id: 's1',
+          title: 'Computer Security (Class No 101765) - Fall 2026',
+          type: 'project',
+          props: { 'contact-name': 'X' },
+        },
+        {
+          id: 's2',
+          title: 'CALCULUS - I [000391] [MTS 101] (Class: 96802 ) - Fall 2024',
+          type: 'project',
+          props: {},
+        },
+        { id: 's3', title: 'DATA STRUCTURES (Class No.: 99495) - FALL 2025', type: 'project' },
+        { id: '~me', title: 'My Workspace', type: null },
+        { id: 'club', title: 'Robotics Club', type: 'project' },
+      ],
+    };
+    expect(mapSites(raw)).toEqual([
+      {
+        id: 's1',
+        title: 'Computer Security (Class No 101765) - Fall 2026',
+        code: null,
+        term: 'Fall 2026',
+      },
+      {
+        id: 's2',
+        title: 'CALCULUS - I [000391] [MTS 101] (Class: 96802 ) - Fall 2024',
+        code: 'MTS 101',
+        term: 'Fall 2024',
+      },
+      {
+        id: 's3',
+        title: 'DATA STRUCTURES (Class No.: 99495) - FALL 2025',
+        code: null,
+        term: 'Fall 2025',
+      },
+    ]);
+  });
+
+  it('falls back to every non-personal site when none looks like a course', () => {
+    const raw = {
+      site_collection: [
+        { id: '~me', title: 'Home' },
+        { id: 'p', title: 'Project' },
+      ],
+    };
+    expect(mapSites(raw).map((c) => c.id)).toEqual(['p']);
+  });
+
+  const submission = (o: Record<string, unknown>) => ({
+    submitted: true,
+    userSubmission: false,
+    draft: false,
+    dateSubmitted: '',
+    dateSubmittedEpochSeconds: 0,
+    ...o,
+  });
+  const assignment = (id: string, status: string, submissions: unknown) => ({
+    id,
+    context: 'site-1',
+    title: id,
+    status,
+    draft: false,
+    dueTime: { epochSecond: 1791824700, nano: 0 },
+    dueTimeString: '2026-10-12T17:05:00Z',
+    openTime: { epochSecond: 1791219900, nano: 0 },
+    submissions,
+  });
+
+  it('reads submission state the way IBA reports it', () => {
+    const raw = {
+      assignment_collection: [
+        assignment('not-started', 'OPEN', [submission({ status: 'Not Started' })]),
+        assignment('submitted', 'OPEN', [
+          submission({
+            userSubmission: true,
+            status: 'Submitted Oct 3, 2026, 12:15 PM',
+            dateSubmitted: 'Oct 3, 2026, 12:15 PM',
+            dateSubmittedEpochSeconds: 1791011744,
+          }),
+        ]),
+        assignment('draft', 'CLOSED', [
+          submission({
+            submitted: false,
+            userSubmission: true,
+            draft: true,
+            status: 'In progress',
+            dateSubmitted: null,
+            dateSubmittedEpochSeconds: null,
+          }),
+        ]),
+        assignment('graded-without-submission', 'CLOSED', [
+          submission({ status: 'Returned', graded: true, grade: '3.00', returned: true }),
+        ]),
+        assignment('honor-pledge', 'CLOSED', [submission({ status: 'Honor Pledge Accepted' })]),
+        assignment('no-submissions', 'CLOSED', null),
+      ],
+    };
+    const byId = Object.fromEntries(
+      mapAssignments(raw, ctx).map((d) => [d.id.replace('assignment:', ''), d]),
+    );
+    expect(byId['not-started']?.status).toBe('open');
+    expect(byId.submitted?.status).toBe('submitted');
+    expect(byId.draft?.status).toBe('closed');
+    expect(byId['graded-without-submission']?.status).toBe('closed');
+    expect(byId['honor-pledge']?.status).toBe('closed');
+    expect(byId['no-submissions']?.status).toBe('closed');
+    expect(byId.submitted?.dueAt).toBe('2026-10-12T17:05:00.000Z');
+    expect(byId.submitted?.openAt).toBe('2026-10-05T17:05:00.000Z');
+  });
+
+  it('keeps Tests & Quizzes events (empty assignmentId) and drops assignment mirrors', () => {
+    const raw = {
+      calendar_collection: [
+        {
+          assignmentId: 'a1',
+          eventId: 'e1',
+          firstTime: { display: 'Oct 12, 2026, 10:05 pm', time: 1791824700000 },
+          siteId: 'site-1',
+          title: 'Due Bad News Presentation',
+          type: 'Deadline',
+          duration: 0,
+        },
+        {
+          assignmentId: '',
+          eventId: 'e2',
+          firstTime: { display: 'Oct 8, 2026, 2:15 pm', time: 1791450900000 },
+          siteId: 'site-2',
+          title: 'Due: Quiz #3',
+          type: 'Deadline',
+          description: '<b>Quiz #3</b> is available…',
+        },
+      ],
+    };
+    const events = mapCalendarEvents(raw, '', ctx, { skipAssignmentEvents: true });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      courseId: 'site-2',
+      source: 'quiz',
+      dueAt: '2026-10-08T09:15:00.000Z',
+    });
+  });
+
+  it('reads announcements (createdOn in ms, siteTitle is just "Home")', () => {
+    const raw = {
+      announcement_collection: [
+        {
+          announcementId: 'n1',
+          body: '<p>Quiz #3 will be on Thursday.</p>',
+          createdOn: 1791012532439,
+          id: 'site-1:main:n1',
+          siteId: 'site-1',
+          siteTitle: 'Home',
+          title: 'Quiz #3 on Thursday',
+        },
+      ],
+    };
+    expect(mapAnnouncements(raw)).toEqual([
+      {
+        id: 'n1',
+        courseId: 'site-1',
+        title: 'Quiz #3 on Thursday',
+        body: '<p>Quiz #3 will be on Thursday.</p>',
+        createdAt: '2026-10-03T07:28:52.439Z',
+      },
+    ]);
+  });
+});
+
 describe('provider: paging, de-duplication and IBA-style login', () => {
   async function loggedIn(fetchImpl: typeof fetch) {
     const { client } = makeClient(fetchImpl);
@@ -134,24 +311,21 @@ describe('provider: paging, de-duplication and IBA-style login', () => {
       const url = new URL(String(input));
       if (url.pathname !== '/direct/site.json') return m.fetch(input, init);
       requested.push(url.search);
-      const start = Number(url.searchParams.get('_start') ?? 1);
+      const start = Number(url.searchParams.get('_start') ?? 0); // 0-based, as on IBA
       const limit = Math.min(Number(url.searchParams.get('_limit') ?? 50), 50); // server cap
-      return new Response(
-        JSON.stringify({ site_collection: many.slice(start - 1, start - 1 + limit) }),
-        {
-          headers: { 'content-type': 'application/json' },
-        },
-      );
+      return new Response(JSON.stringify({ site_collection: many.slice(start, start + limit) }), {
+        headers: { 'content-type': 'application/json' },
+      });
     }) as typeof fetch;
 
     const courses = await new SakaiProvider(await loggedIn(paged)).listCourses();
     expect(courses).toHaveLength(120);
     expect(new Set(courses.map((c) => c.id)).size).toBe(120);
     expect(requested).toEqual([
-      '?_start=1&_limit=100',
-      '?_start=51&_limit=100',
-      '?_start=101&_limit=100',
-      '?_start=121&_limit=100',
+      '?_start=0&_limit=100',
+      '?_start=50&_limit=100',
+      '?_start=100&_limit=100',
+      '?_start=120&_limit=100',
     ]);
   });
 

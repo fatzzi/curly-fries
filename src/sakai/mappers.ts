@@ -50,27 +50,56 @@ export function mapUser(raw: unknown): SakaiUser | null {
 
 // ---------------------------------------------------------------- courses
 
-const COURSE_CODE = /\b([A-Z]{2,5})[\s-]?(\d{3,4}[A-Z]?)\b/;
+const COURSE_CODE = /\b([A-Z]{2,5})[\s-]?(\d{3,4}[A-Z]?)\b/g;
+const SEASON = /^(FALL|SPRING|SUMMER|WINTER)$/i;
+/** IBA (and many Sakai installs) put the term only in the title, e.g. "Computer Security (...) - Fall 2026". */
+const TITLE_TERM = /\b(Fall|Spring|Summer|Winter)\s+(\d{4})\b/i;
 
-/** Keeps only course sites (drops My Workspace, project sites, admin sites). */
+function courseCode(title: string): string | null {
+  for (const m of title.matchAll(COURSE_CODE)) {
+    if (m[1] && m[2] && !SEASON.test(m[1])) return `${m[1]} ${m[2]}`;
+  }
+  return null;
+}
+
+function titleTerm(title: string): string | null {
+  const m = TITLE_TERM.exec(title);
+  if (!m?.[1] || !m[2]) return null;
+  return `${m[1][0]!.toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2]}`;
+}
+
+/**
+ * Keeps course sites. Sakai marks them with `type: "course"` or a term property, but IBA creates every
+ * class as `type: "project"` with the term only in the title, so a "Fall 2026"-style title counts too.
+ * My Workspace (`~user`) and admin sites (`!...`) are always dropped. If nothing looks like a course
+ * at all (an unusual install), every remaining site is kept rather than showing an empty app.
+ */
 export function mapSites(raw: unknown): Course[] {
-  const sites = parseItems(siteSchema, raw, 'sites', 'site_collection');
-  const courses: Course[] = [];
-  for (const s of sites) {
+  const sites = parseItems(siteSchema, raw, 'sites', 'site_collection').filter(
+    (s) => !s.id.startsWith('~') && !s.id.startsWith('!'),
+  );
+  const toCourse = (s: (typeof sites)[number]): Course => {
     const props = s.props ?? {};
-    const term = props.term ?? props.term_eid;
-    const isCourse = s.type?.toLowerCase() === 'course' || term != null;
-    if (!isCourse) continue;
+    const propTerm = props.term ?? props.term_eid;
     const title = s.title?.trim() || s.id;
-    const m = COURSE_CODE.exec(title);
-    courses.push({
+    return {
       id: s.id,
       title,
-      code: m ? `${m[1]} ${m[2]}` : null,
-      term: term != null ? String(term) : null,
-    });
-  }
-  return courses;
+      code: courseCode(title),
+      term: propTerm != null ? String(propTerm) : titleTerm(title),
+    };
+  };
+  const looksLikeCourse = (s: (typeof sites)[number]) => {
+    const props = s.props ?? {};
+    return (
+      s.type?.toLowerCase() === 'course' ||
+      props.term != null ||
+      props.term_eid != null ||
+      TITLE_TERM.test(s.title ?? '')
+    );
+  };
+  const courses = sites.filter(looksLikeCourse);
+  return (courses.length > 0 ? courses : sites).map(toCourse);
 }
 
 // ------------------------------------------------------------------ files
@@ -244,15 +273,22 @@ function assignmentStatus(
 }
 
 /**
- * Newer Sakai lists the signed-in student's submissions on the assignment. The element shape is not
- * confirmed yet, so look for the usual flags and treat anything unrecognised as "not submitted".
+ * Newer Sakai lists the signed-in student's (or group's) submissions on the assignment. Verified on
+ * IBA: `submitted` is true even for "Not Started" entries, so it means nothing on its own. A real
+ * submission has `dateSubmittedEpochSeconds > 0`; a saved draft has `draft: true` and no date.
  */
 function hasSubmitted(submissions: unknown[] | null | undefined): boolean | undefined {
   if (!submissions || submissions.length === 0) return undefined;
   return submissions.some((s) => {
     if (!s || typeof s !== 'object') return false;
     const o = s as Record<string, unknown>;
-    return o.submitted === true || o.userSubmission === true || Boolean(o.dateSubmitted);
+    const epoch = Number(o.dateSubmittedEpochSeconds);
+    if (Number.isFinite(epoch) && epoch > 0) return true;
+    // Older shapes without the epoch field: trust only an explicit, non-draft own submission.
+    if (o.dateSubmittedEpochSeconds === undefined) {
+      return o.userSubmission === true && o.draft !== true && Boolean(o.dateSubmitted);
+    }
+    return false;
   });
 }
 
@@ -282,7 +318,7 @@ export function mapAssignments(raw: unknown, ctx: MapContext, fallbackSiteId?: s
       openAt: toIso(a.openTime ?? a.openDate ?? a.openTimeString),
       status: assignmentStatus(
         a.status,
-        a.submitted ?? a.userSubmission ?? hasSubmitted(a.submissions),
+        hasSubmitted(a.submissions) ?? a.submitted ?? a.userSubmission,
       ),
       remoteUrl: portalSiteUrl(ctx.baseUrl, courseId),
     });

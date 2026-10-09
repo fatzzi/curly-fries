@@ -68,7 +68,7 @@ export class SakaiProvider implements LmsProvider {
     const MAX_PAGES = 20;
     const seen = new Set<string>();
     const all: unknown[] = [];
-    let start = 1;
+    let start = 0;
     for (let page = 0; page < MAX_PAGES; page++) {
       const items =
         extractCollection(await fetchSites(this.client, start, LIMIT), 'site_collection') ?? [];
