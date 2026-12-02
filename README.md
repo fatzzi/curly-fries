@@ -4,13 +4,17 @@ An open-source app that syncs a student's **Sakai LMS**: courses, lecture files 
 
 | Target            | How you get it                                                                  | Status                                                                                 |
 | ----------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| **iPhone**        | Installable web app (PWA): Safari → Add to Home Screen. Free, no Apple account. | Builds and passes browser tests; not yet tried on a real iPhone or against real Sakai. |
-| **Android**       | Native app (development build / APK).                                           | Builds; not yet run on a device.                                                       |
+| **iPhone**        | Installable web app (PWA): Safari → Add to Home Screen. Free, no Apple account. | Beta. Sign-in and sync verified against IBA's real Sakai (`lms.iba.edu.pk`) through the web app; browser tests pass. Other universities' Sakai installs are untested. |
+| **Android**       | Native app (development build / APK).                                           | Beta. Builds an APK; not yet run on a physical device, so expect rough edges.          |
 | **iOS App Store** | Same code via `eas build -p ios`. Needs a paid Apple Developer account.         | Not started.                                                                           |
 
 > **Unofficial.** Curly Fries is not affiliated with, endorsed by, or sponsored by Sakai/Apereo or any university. Use it in line with your university's IT policies.
 
-> **Status:** sign-in and sync work against IBA's real Sakai through the iPhone web app. Sync pulls courses, deadlines, file listings and announcements into the local database (on open, on return to the app, pull-to-refresh, and hourly in the background on Android). The dashboard (grouped deadlines, swipe to mark done, your own deadlines, announcements) and the Calendar tab (month view; export to your calendar on Android only for now) are done. Courses have folder browsing, search, "new" badges, colours and hiding; files download for offline use (one at a time or a whole folder, cancellable), PDFs open in a built-in viewer in the web app, and other files open in another app. Search covers files, deadlines and announcements. Reminders come next. What is verified about Sakai: [docs/sakai-assumptions.md](docs/sakai-assumptions.md).
+> **Status (beta):** sign-in and sync are verified against IBA's real Sakai through the iPhone web app. Sync pulls courses, deadlines, file listings and announcements into the local database (on open, on return to the app, pull-to-refresh, and hourly in the background on Android). The dashboard (grouped deadlines, swipe to mark done, your own deadlines, announcements) and the Calendar tab (month view; export to your calendar on Android only for now) are done. Courses have folder browsing, search, "new" badges, colours and hiding; files download for offline use (one at a time or a whole folder, cancellable), PDFs open in a built-in viewer in the web app, and other files open in another app. Search covers files, deadlines and announcements. Reminders come next. What is verified about Sakai: [docs/sakai-assumptions.md](docs/sakai-assumptions.md).
+
+## Beta testers
+
+Want to try it? Start here: **[docs/beta-testers.md](docs/beta-testers.md)**. Download the APK from the [latest release](https://github.com/fatzzi/curly-fries/releases/latest). Bugs and feedback: fatima.kaleem2006@gmail.com or [open an issue](https://github.com/fatzzi/curly-fries/issues).
 
 ## Privacy
 
